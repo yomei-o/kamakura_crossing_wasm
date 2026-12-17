@@ -1,0 +1,509 @@
+// Ground, roads, retaining walls, the railway bed, Route 134, the sea wall, the beach,
+// distant landforms and the houses lining the slope.
+
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import {
+  ROAD_HALF, PAVE_W, CROSSING, R134, SEAWALL_Z, BEACH, SEA_LEVEL, GAUGE, SLOPE,
+  ENOSHIMA, slopeHeight,
+} from './world.js'
+import { M, paint, surface, uvMetres, canvasTexture } from './materials.js'
+import { buildHouses } from './buildings.js'
+import { buildFoliage } from './foliage.js'
+
+// Rectangular patch following slopeHeight, subdivided along Z, with metre UVs.
+function patch(x0, x1, z0, z1, dy = 0, segX = 1, segZ = 24, yfn = null) {
+  const g = new THREE.PlaneGeometry(1, 1, segX, segZ)
+  g.rotateX(-Math.PI / 2)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = x0 + (p.getX(i) + 0.5) * (x1 - x0)
+    const z = z1 - (p.getZ(i) + 0.5) * (z1 - z0) * -1 - (z1 - z0)
+    p.setXYZ(i, x, (yfn ? yfn(x, z) : slopeHeight(z)) + dy, z)
+  }
+  g.computeVertexNormals()
+  return uvMetres(g, 'xz')
+}
+
+// Vertical-ish box whose bottom follows the slope (kerbs, walls). Built as a swept quad strip.
+function slopeWall(x0, x1, z0, z1, h0, h1, segZ = 24, base = -0.6) {
+  // x0..x1 thickness, z0..z1 length, top at slope+h0 .. slope+h1 (linear along z)
+  const pts = []
+  const idx = []
+  const ring = (z, t) => {
+    const y = slopeHeight(z)
+    const top = y + h0 + (h1 - h0) * t
+    return [[x0, y + base, z], [x0, top, z], [x1, top, z], [x1, y + base, z]]
+  }
+  for (let s = 0; s <= segZ; s++) {
+    const t = s / segZ
+    for (const v of ring(z0 + (z1 - z0) * t, t)) pts.push(...v)
+  }
+  for (let s = 0; s < segZ; s++) {
+    for (let k = 0; k < 3; k++) {
+      const a = s * 4 + k, b = a + 1, c = a + 4, d = a + 5
+      idx.push(a, c, b, b, c, d)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  // Caps
+  const cap = (z, t) => {
+    const r = ring(z, t)
+    const cg = new THREE.BufferGeometry()
+    cg.setAttribute('position', new THREE.Float32BufferAttribute(r.flat(), 3))
+    cg.setIndex(z === z0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2])
+    return cg
+  }
+  const parts = [g.toNonIndexed(), cap(z0, 0).toNonIndexed(), cap(z1, 1).toNonIndexed()]
+  for (const p of parts) p.deleteAttribute('normal')
+  let merged = mergeGeometries(parts)
+  merged.computeVertexNormals()
+  // Flip check: ensure outward normals by orienting box faces with x0<x1, z0<z1.
+  return uvMetres(merged, 'box')
+}
+
+function box(w, h, d, x, y, z, mat, ry = 0) {
+  const g = uvMetres(new THREE.BoxGeometry(w, h, d), 'box')
+  const m = new THREE.Mesh(g, mat)
+  m.position.set(x, y, z)
+  m.rotation.y = ry
+  m.castShadow = m.receiveShadow = true
+  return m
+}
+
+// ---------------------------------------------------------------------------------------
+// Road markings: one canvas per marking, laid as decals just above the asphalt.
+function markingMaterial(draw, w, h) {
+  const t = canvasTexture(w, h, draw, true)
+  const m = new THREE.MeshStandardMaterial({
+    map: t, transparent: true, roughness: 0.75, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  })
+  m.userData.weather = { wear: 1.0, grime: 0.3 }
+  m.userData.marking = true
+  m.name = 'marking'
+  return m
+}
+
+// Paint with chipped, worn edges: draw solid then knock out noise speckles.
+function wornPaint(ctx, w, h, seed = 1) {
+  let s = seed * 9301 + 49297
+  const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280)
+  ctx.globalCompositeOperation = 'destination-out'
+  for (let i = 0; i < (w * h) / 90; i++) {
+    const r = rnd() * rnd() * 7 + 0.6
+    ctx.globalAlpha = 0.35 + rnd() * 0.65
+    ctx.beginPath(); ctx.arc(rnd() * w, rnd() * h, r, 0, Math.PI * 2); ctx.fill()
+  }
+  // Long wheel-worn scuffs
+  for (let i = 0; i < 18; i++) {
+    ctx.globalAlpha = 0.25 + rnd() * 0.4
+    ctx.fillRect(rnd() * w, 0, 3 + rnd() * 20, h)
+  }
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+function decal(x, z, w, d, mat, yOff = 0.012, segZ = 8) {
+  const g = patch(x - w / 2, x + w / 2, z - d / 2, z + d / 2, yOff, 1, segZ)
+  // patch() writes metre UVs; markings want 0..1
+  const uv = g.attributes.uv, p = g.attributes.position
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) - (x - w / 2)) / w, 1 - (p.getZ(i) - (z - d / 2)) / d)
+  const m = new THREE.Mesh(g, mat)
+  m.receiveShadow = true
+  m.renderOrder = 1
+  return m
+}
+
+function roadMarkings(group) {
+  const white = '#f3f1ea'
+  // Stop line + 止まれ for traffic coming down the hill (right lane, x>0 is the down lane:
+  // Japan drives on the left, and facing the sea the left lane goes down... facing -Z,
+  // the vehicle's left is -X. So downhill traffic uses x<0? No: facing -Z, left is +X?
+  // Facing -Z with +Y up, right-hand vector = (-Z) x (+Y) = +X. So left is -X: downhill lane is x<0.
+  const stop = markingMaterial((c, w, h) => { c.fillStyle = white; c.fillRect(0, 0, w, h); wornPaint(c, w, h, 3) }, 512, 32)
+  group.add(decal(-ROAD_HALF / 2 - 0.1, 9.2, ROAD_HALF - 0.3, 0.45, stop))
+  const tomare = markingMaterial((c, w, h) => {
+    c.fillStyle = white
+    c.font = 'bold 420px "Yu Gothic","Hiragino Sans","Noto Sans JP",sans-serif'
+    c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.save(); c.scale(1, 0.92)
+    // Read by a driver coming down (toward -Z): far character on top of the texture.
+    c.fillText('止', w / 2, h * 0.17 / 0.92)
+    c.fillText('ま', w / 2, h * 0.5 / 0.92)
+    c.fillText('れ', w / 2, h * 0.83 / 0.92)
+    c.restore()
+    wornPaint(c, w, h, 7)
+  }, 512, 1536)
+  // Text is elongated ~2.5x along the driving direction, as painted on real roads.
+  // Texture v=1 at z-min (sea side, far for the driver), so 止 drawn at top is farthest.
+  group.add(decal(-ROAD_HALF / 2 - 0.1, 12.6, 2.2, 5.0, tomare))
+  // Zebra crossing across the slope road at its foot.
+  const zebra = markingMaterial((c, w, h) => {
+    c.fillStyle = white
+    const n = 9
+    for (let i = 0; i < n; i++) c.fillRect((i / n) * w + w / n * 0.25, 0, w / n * 0.5, h)
+    wornPaint(c, w, h, 11)
+  }, 1024, 128)
+  group.add(decal(0, 7.2, ROAD_HALF * 2 - 0.3, 2.6, zebra))
+  // Uphill lane straight/left arrow (x>0 side).
+  const arrow = markingMaterial((c, w, h) => {
+    c.fillStyle = white
+    c.translate(w / 2, 0)
+    c.beginPath()
+    c.moveTo(0, 0); c.lineTo(-w * 0.3, h * 0.22); c.lineTo(-w * 0.08, h * 0.22); c.lineTo(-w * 0.08, h)
+    c.lineTo(w * 0.08, h); c.lineTo(w * 0.08, h * 0.22); c.lineTo(w * 0.3, h * 0.22); c.closePath(); c.fill()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    wornPaint(c, w, h, 19)
+  }, 256, 1024)
+  const ar = decal(ROAD_HALF / 2 + 0.1, 15.5, 1.1, 4.5, arrow)
+  // flip so the arrow points uphill (+Z)
+  const uv = ar.geometry.attributes.uv
+  for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
+  group.add(ar)
+  // Edge lines along both kerbs of the slope road, and a dashed centre line further up.
+  const edge = markingMaterial((c, w, h) => { c.fillStyle = white; c.fillRect(0, 0, w, h); wornPaint(c, w, h, 23) }, 16, 1024)
+  for (const sx of [-1, 1]) group.add(decal(sx * (ROAD_HALF - 0.22), (8.5 + SLOPE.top) / 2, 0.15, SLOPE.top - 8.5, edge, 0.012, 48))
+  const dash = markingMaterial((c, w, h) => {
+    c.fillStyle = white
+    for (let i = 0; i < 10; i++) c.fillRect(0, (i / 10) * h, w, h / 10 * 0.5)
+    wornPaint(c, w, h, 29)
+  }, 16, 1024)
+  group.add(decal(0, (17 + SLOPE.top) / 2, 0.15, SLOPE.top - 17, dash, 0.012, 48))
+  // Route 134: yellow centre line (no overtaking), white edge lines.
+  const yellow = markingMaterial((c, w, h) => { c.fillStyle = '#e3b12c'; c.fillRect(0, 0, w, h); wornPaint(c, w, h, 31) }, 2048, 16)
+  const r134edge = markingMaterial((c, w, h) => { c.fillStyle = white; c.fillRect(0, 0, w, h); wornPaint(c, w, h, 37) }, 2048, 16)
+  const flat = () => 0
+  const strip = (z, d, mat) => {
+    const g = patch(-260, 260, z - d / 2, z + d / 2, 0.012, 1, 1, flat)
+    const uv = g.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 520 * 6, uv.getY(i))
+    mat.map.wrapS = THREE.RepeatWrapping
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1
+    return m
+  }
+  group.add(strip(R134.centre - 0.12, 0.15, yellow))
+  group.add(strip(R134.centre + 0.12, 0.15, yellow))
+  group.add(strip(R134.z1 - 0.4, 0.15, r134edge))
+  group.add(strip(R134.z0 + 0.4, 0.15, r134edge))
+  // Stop line on Route 134 approach is absent; a pedestrian crossing (zebra) over 134 to the
+  // seaside pavement sits on the west side of the junction.
+  const zebra134 = markingMaterial((c, w, h) => {
+    c.fillStyle = white
+    const n = 12
+    for (let i = 0; i < n; i++) c.fillRect(0, (i / n) * h + h / n * 0.25, w, h / n * 0.5)
+    wornPaint(c, w, h, 41)
+  }, 128, 1024)
+  group.add(decal(7.5, R134.centre, 3.0, 11.2, zebra134, 0.012, 1))
+}
+
+// ---------------------------------------------------------------------------------------
+function railway(group) {
+  const L = 520
+  const flat = () => 0
+  // Ballast shoulder: a trapezoid along X, top slightly below rail foot.
+  const bw = 3.2, bh = 0.35
+  const shape = new THREE.Shape()
+  shape.moveTo(-bw / 2 - 0.7, -bh - 0.1); shape.lineTo(-bw / 2, -0.2); shape.lineTo(bw / 2, -0.2); shape.lineTo(bw / 2 + 0.7, -bh - 0.1)
+  const bg = new THREE.ExtrudeGeometry(shape, { depth: L, bevelEnabled: false, steps: 1 })
+  bg.rotateY(Math.PI / 2); bg.translate(-L / 2, 0, 0)
+  // Remove ballast under the crossing deck by splitting into two pieces.
+  const ballastMat = M.ballast()
+  const left = bg.clone(); const pl = left.attributes.position
+  for (let i = 0; i < pl.count; i++) { const x = pl.getX(i); pl.setX(i, x < 0 ? x : CROSSING.x0) }
+  const right = bg.clone(); const pr = right.attributes.position
+  for (let i = 0; i < pr.count; i++) { const x = pr.getX(i); pr.setX(i, x > 0 ? x : CROSSING.x1) }
+  for (const g of [left, right]) {
+    uvMetres(g, 'box')
+    const m = new THREE.Mesh(g, ballastMat); m.receiveShadow = true; m.castShadow = false
+    group.add(m)
+  }
+  // Sleepers (concrete PC sleepers), instanced, skipping the deck.
+  const sleeperGeo = uvMetres(new THREE.BoxGeometry(0.2, 0.16, 2.0), 'box')
+  const sleeperMat = M.kerb(); sleeperMat.color.set(0xa8a398)
+  const xs = []
+  for (let x = -L / 2; x < L / 2; x += 0.62) if (x < CROSSING.x0 - 0.2 || x > CROSSING.x1 + 0.2) xs.push(x)
+  const sl = new THREE.InstancedMesh(sleeperGeo, sleeperMat, xs.length)
+  const mtx = new THREE.Matrix4()
+  xs.forEach((x, i) => {
+    const jitter = Math.sin(x * 12.9898) * 0.012
+    mtx.makeRotationY(jitter); mtx.setPosition(x, -0.245, 0)
+    sl.setMatrixAt(i, mtx)
+  })
+  sl.receiveShadow = sl.castShadow = true
+  group.add(sl)
+  // Rails: 50N-ish profile extruded along X.
+  const rs = new THREE.Shape()
+  const P = [[-0.065, 0], [0.065, 0], [0.065, 0.012], [0.012, 0.03], [0.009, 0.11], [0.033, 0.122], [0.033, 0.153], [-0.033, 0.153], [-0.033, 0.122], [-0.009, 0.11], [-0.012, 0.03], [-0.065, 0.012]]
+  rs.moveTo(P[0][0], P[0][1]); for (const [a, b] of P.slice(1)) rs.lineTo(a, b)
+  const rg = new THREE.ExtrudeGeometry(rs, { depth: L, bevelEnabled: false })
+  rg.rotateY(Math.PI / 2); rg.translate(-L / 2, -0.153, 0)
+  const railMat = M.rail()
+  for (const s of [-1, 1]) {
+    const r = new THREE.Mesh(rg, railMat); r.position.z = s * GAUGE / 2 + s * 0.035
+    r.castShadow = r.receiveShadow = true; r.name = 'rail'
+    group.add(r)
+  }
+  // Crossing deck: yellow-orange rubber/concrete panels between and beside the rails,
+  // as in the reference ("踏切道" panels, sun-bleached), plus asphalt either side.
+  const deckTex = canvasTexture(1024, 256, (c, w, h) => {
+    c.fillStyle = '#c9952e'; c.fillRect(0, 0, w, h)
+    const n = 14
+    for (let i = 0; i < n; i++) {
+      const g = 0.88 + Math.random() * 0.2
+      c.fillStyle = `rgba(${210 * g | 0},${158 * g | 0},${60 * g | 0},1)`
+      c.fillRect((i / n) * w + 2, 2, w / n - 4, h - 4)
+    }
+    c.strokeStyle = 'rgba(40,30,20,.75)'; c.lineWidth = 3
+    for (let i = 0; i <= n; i++) { c.beginPath(); c.moveTo((i / n) * w, 0); c.lineTo((i / n) * w, h); c.stroke() }
+    c.globalCompositeOperation = 'multiply'
+    for (let i = 0; i < 2500; i++) { c.fillStyle = `rgba(90,80,70,${Math.random() * 0.12})`; c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 6, 1 + Math.random() * 3) }
+    c.globalCompositeOperation = 'source-over'
+  })
+  const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.82 })
+  deckMat.userData.weather = { grime: 0.5, wear: 0.7 }
+  deckMat.name = 'deck'
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(CROSSING.x1 - CROSSING.x0, 0.05, GAUGE - 0.16), deckMat)
+  deck.position.set(0, -0.025, 0); deck.receiveShadow = true
+  group.add(deck)
+  for (const s of [-1, 1]) {
+    const outer = new THREE.Mesh(new THREE.BoxGeometry(CROSSING.x1 - CROSSING.x0, 0.05, 0.95), deckMat)
+    outer.position.set(0, -0.025, s * (GAUGE / 2 + 0.07 + 0.475)); outer.receiveShadow = true
+    group.add(outer)
+  }
+  // Asphalt apron between the deck and the roads.
+  const asphalt = M.asphalt()
+  for (const [z0, z1] of [[1.75, 3.4], [-3.4, -1.75]]) {
+    const m = new THREE.Mesh(patch(CROSSING.x0, CROSSING.x1, z0, z1, -0.002, 1, 1, flat), asphalt); m.receiveShadow = true
+    group.add(m)
+  }
+  // Ground strips beside the ballast (weedy gravel / packed earth) out to the fences.
+  const earth = surface('gravel_stones', { tile: 2.4, color: 0x8d8270, weather: { moss: 0.3, grime: 0.4 } })
+  for (const [z0, z1] of [[1.9, 3.6], [-3.6, -1.9]]) {
+    for (const [x0, x1] of [[-L / 2, CROSSING.x0], [CROSSING.x1, L / 2]]) {
+      const m = new THREE.Mesh(patch(x0, x1, z0, z1, -0.36, 1, 1, flat), earth); m.receiveShadow = true
+      group.add(m)
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+function slopeRoad(group) {
+  const asphalt = M.asphalt()
+  const road = new THREE.Mesh(patch(-ROAD_HALF, ROAD_HALF, 3.4, SLOPE.top + 40, 0, 6, 80), asphalt)
+  road.receiveShadow = true
+  group.add(road)
+  // Kerbs and pavements both sides
+  const kerb = M.kerb()
+  const paveMat = surface('concrete_floor_worn_001', { tile: 1.2, color: 0xbab3a8, weather: { grime: 0.5, moss: 0.2, wear: 0.4 } })
+  for (const s of [-1, 1]) {
+    const xa = s * ROAD_HALF, xb = s * (ROAD_HALF + PAVE_W)
+    const k = new THREE.Mesh(slopeWall(Math.min(xa, xa + s * 0.18), Math.max(xa, xa + s * 0.18), 4.2, SLOPE.top + 40, 0.15, 0.15, 60, -0.1), kerb)
+    k.receiveShadow = k.castShadow = true
+    group.add(k)
+    const pv = new THREE.Mesh(patch(Math.min(xa, xb), Math.max(xa, xb), 4.2, SLOPE.top + 40, 0.15, 1, 60), paveMat)
+    pv.receiveShadow = true
+    group.add(pv)
+  }
+  // Level asphalt beyond the road on both sides near the crossing (frontage).
+  const flat = () => 0
+  for (const [x0, x1] of [[-30, -ROAD_HALF - PAVE_W], [ROAD_HALF + PAVE_W, 30]]) {
+    const m = new THREE.Mesh(patch(x0, x1, 3.6, 7, 0.0, 1, 1, flat), asphalt)
+    m.receiveShadow = true
+    group.add(m)
+  }
+
+  // Left (east, -X): tall stone retaining wall (間知石積み) rising with the hill, railing on top.
+  const stone = M.stoneWall()
+  const wallX0 = -ROAD_HALF - PAVE_W - 1.2, wallX1 = -ROAD_HALF - PAVE_W
+  const wall = new THREE.Mesh(slopeWall(wallX0, wallX1, 4.0, SLOPE.top + 30, 2.6, 4.2, 60), stone)
+  wall.castShadow = wall.receiveShadow = true
+  wall.name = 'retainingWall'
+  group.add(wall)
+  // Ground behind the wall (garden level) and a concrete cap on the wall.
+  const capMat = M.concrete()
+  const cap = new THREE.Mesh(slopeWall(wallX0 - 0.05, wallX1 + 0.05, 4.0, SLOPE.top + 30, 2.6, 4.2, 60, 2.45), capMat)
+  cap.castShadow = cap.receiveShadow = true
+  group.add(cap)
+  const grass = M.foliage(0x4a5a2c); grass.side = THREE.FrontSide
+  const behindL = new THREE.Mesh(patch(-40, wallX0, 4.0, SLOPE.top + 30, 0, 1, 30, (x, z) => slopeHeight(z) + 2.6 + 1.6 * (z - 4) / (SLOPE.top + 26)), surface('rock_wall_02', { tile: 3, color: 0x6c6a52, weather: { moss: 0.6 } }))
+  behindL.receiveShadow = true
+  group.add(behindL)
+  // Right (west, +X): low concrete block garden wall with hedges, houses behind.
+  const block = M.concrete()
+  const rwx0 = ROAD_HALF + PAVE_W, rwx1 = ROAD_HALF + PAVE_W + 0.2
+  const rwall = new THREE.Mesh(slopeWall(rwx0, rwx1, 4.0, SLOPE.top + 30, 0.95, 0.95, 60), block)
+  rwall.castShadow = rwall.receiveShadow = true
+  group.add(rwall)
+  const behindR = new THREE.Mesh(patch(rwx1, 40, 4.0, SLOPE.top + 30, 0.1, 1, 30), surface('concrete_floor_worn_001', { tile: 2, color: 0x9d968a, weather: { grime: 0.5, moss: 0.4 } }))
+  behindR.receiveShadow = true
+  group.add(behindR)
+  void grass
+}
+
+// ---------------------------------------------------------------------------------------
+function route134(group) {
+  const flat = () => 0
+  const asphalt = M.asphalt()
+  const road = new THREE.Mesh(patch(-260, 260, R134.z0, -3.4, 0, 40, 2, flat), asphalt)
+  road.receiveShadow = true
+  group.add(road)
+  // Railway-side strip between track fence and R134 (z -3.6 .. -5): kerb + narrow verge.
+  const kerb = M.kerb()
+  for (const [x0, x1] of [[-260, CROSSING.x0], [CROSSING.x1, 260]]) {
+    const k = box(x1 - x0, 0.2, 0.25, (x0 + x1) / 2, 0.05, R134.z1 + 0.1, kerb)
+    group.add(k)
+  }
+  // Seaside pavement and sea wall.
+  const pave = surface('concrete_floor_worn_001', { tile: 1.5, color: 0xc2bcb1, weather: { grime: 0.4, salt: 0.5, wear: 0.4 } })
+  const pv = new THREE.Mesh(patch(-260, 260, SEAWALL_Z, R134.z0, 0.15, 40, 1, flat), pave)
+  pv.receiveShadow = true
+  group.add(pv)
+  group.add(box(520, 0.2, 0.22, 0, 0.05, R134.z0 - 0.05, kerb))
+  const sw = M.concrete()
+  sw.userData.weather = { streaks: 0.9, salt: 0.8, grime: 0.5, moss: 0.5 }
+  // Wall face dropping to the beach, slightly battered.
+  const wallFace = box(520, 4.3, 0.9, 0, -1.95, SEAWALL_Z - 0.45, sw)
+  group.add(wallFace)
+  // Stepped revetment blocks at the foot (sea side)
+  const rev = M.concrete(); rev.userData.weather = { salt: 1, moss: 0.8, grime: 0.6 }
+  group.add(box(520, 1.2, 2.4, 0, BEACH.y + 0.2, SEAWALL_Z - 2.0, rev))
+}
+
+// ---------------------------------------------------------------------------------------
+function beachAndDistance(group) {
+  // Sand: a wide plane from the sea wall to below the waterline, shaded wet near the sea.
+  const sandTex = canvasTexture(512, 512, (c, w, h) => {
+    const img = c.createImageData(w, h)
+    for (let i = 0; i < w * h; i++) {
+      const v = 150 + Math.random() * 40
+      img.data[i * 4] = v * 0.86; img.data[i * 4 + 1] = v * 0.78; img.data[i * 4 + 2] = v * 0.64; img.data[i * 4 + 3] = 255
+    }
+    c.putImageData(img, 0, 0)
+  })
+  sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping
+  sandTex.repeat.set(1 / 1.5, 1 / 1.5)
+  const sand = new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.95, color: 0x8a7c68 })
+  sand.name = 'sand'
+  const g = patch(-600, 600, -70, -20.5, 0, 60, 20, (x, z) => BEACH.y + Math.max(-1.4, (z + 21) * 0.02) - 0.12 * Math.sin(x * 0.05))
+  const beach = new THREE.Mesh(g, sand)
+  beach.receiveShadow = true
+  group.add(beach)
+
+  group.add(enoshima())
+  // A lone sailboat on the bay, as in the reference's opening frame.
+  const boat = new THREE.Group()
+  const sail = new THREE.BufferGeometry()
+  sail.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.8, 0, 0, 9, 0, 3.2, 0.8, 0], 3))
+  sail.computeVertexNormals()
+  const sailMat = paint(0xf4f1ea, { rough: 0.7, side: THREE.DoubleSide })
+  boat.add(new THREE.Mesh(sail, sailMat))
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(5, 0.8, 1.6), paint(0xe8e6e0, { rough: 0.5 }))
+  hull.position.set(1.4, 0.4, 0)
+  boat.add(hull)
+  boat.position.set(150, SEA_LEVEL, -1500)
+  boat.rotation.y = 0.9
+  boat.traverse(o => { o.userData.distant = true })
+  group.add(boat)
+
+  // Distant hills: left (Miura / 稲村ヶ崎 headland), right (Izu/Hakone silhouettes).
+  const hill = (x, z, sx, sy, sz, col) => {
+    const hg = new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2)
+    const m = new THREE.Mesh(hg, paint(col, { rough: 1 }))
+    m.scale.set(sx, sy, sz); m.position.set(x, SEA_LEVEL - 1, z)
+    m.userData.distant = true
+    return m
+  }
+  group.add(hill(-3800, -2600, 1500, 170, 700, 0x34402e))     // 稲村ヶ崎 headland (left)
+  group.add(hill(-9000, -16000, 6000, 600, 2500, 0x55617a))   // 三浦/房総 haze
+  group.add(hill(9000, -26000, 9000, 1400, 3000, 0x6a7290))   // 伊豆 / 箱根 far right
+  group.add(hill(3500, -30000, 6000, 900, 2000, 0x7a8098))
+  group.add(hill(26000, 6000, 12000, 1800, 6000, 0x6a7290))   // 丹沢 / 富士方面 behind Enoshima
+
+  // Shoreline land continuing left and right beyond the scene (low, behind 134).
+  const shoreMat = paint(0x5b5a4c, { rough: 1 })
+  for (const s of [-1, 1]) {
+    const shore = new THREE.Mesh(new THREE.BoxGeometry(2400, 30, 400), shoreMat)
+    shore.position.set(s * 1500, -12, 240); shore.userData.distant = true
+    group.add(shore)
+  }
+}
+
+
+// Enoshima seen from Shichirigahama: a steep cliff on its east (left) end, a wooded plateau
+// with the Sea Candle lighthouse near the top, and a lower western shoulder with the town
+// and the yacht harbour. Sized to the reference: ~0.24 rad wide, ~0.03 rad tall from the crossing.
+function enoshima() {
+  const W = 860, D = 460, H = 105
+  const nx = 96, nz = 48
+  const g = new THREE.PlaneGeometry(1, 1, nx, nz)
+  g.rotateX(-Math.PI / 2)
+  const p = g.attributes.position
+  const col = new Float32Array(p.count * 3)
+  const forest = new THREE.Color(0x26331f), forest2 = new THREE.Color(0x33432a), rock = new THREE.Color(0x7a6a55), town = new THREE.Color(0xb9b2a4)
+  const c = new THREE.Color()
+  const hash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v) }
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) * 2, v = p.getZ(i) * 2          // -1..1
+    const r = Math.hypot(u, v * 1.1)
+    const edge = Math.max(0, 1 - Math.pow(r, 6))         // flat-bottomed, steep-sided footprint
+    // East cliff: the profile jumps up within the first 8% of the width.
+    const east = THREE.MathUtils.smoothstep(u, -1.0, -0.82)
+    const plateau = 1 - 0.18 * (u + 0.2) * (u + 0.2)
+    const west = 1 - 0.55 * THREE.MathUtils.smoothstep(u, 0.25, 0.95)
+    let h = H * east * plateau * west * Math.pow(edge, 0.35)
+    h += (hash(u * 40, v * 40) - 0.5) * 6 * (h > 5 ? 1 : 0)   // canopy roughness
+    p.setXYZ(i, u * W / 2, Math.max(-2, h), v * D / 2)
+    const cliffy = h > 2 && (east < 0.98 || edge < 0.6)
+    c.copy(hash(u * 9, v * 9) > 0.5 ? forest : forest2)
+    if (cliffy) c.copy(rock)
+    if (u > 0.45 && h < 55 && h > 4) c.lerp(town, 0.65)
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  const group = new THREE.Group()
+  group.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })))
+  // Sea Candle: slim tower with the observation deck and lantern.
+  const concrete = paint(0xc9c5bc, { rough: 0.6 })
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 56, 10), concrete)
+  tower.position.set(-60, H + 22, 20)
+  group.add(tower)
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(13, 8, 8, 12), concrete)
+  deck.position.set(-60, H + 52, 20)
+  group.add(deck)
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.5, 14, 8), concrete)
+  spire.position.set(-60, H + 63, 20)
+  group.add(spire)
+  // Town and harbour buildings on the western shoulder and shore.
+  const bmat = paint(0xd8d2c6, { rough: 0.7 })
+  for (let k = 0; k < 40; k++) {
+    const u = 0.45 + hash(k, 1) * 0.5, v = (hash(k, 2) - 0.5) * 0.9
+    const bw = 10 + hash(k, 3) * 22, bh = 6 + hash(k, 4) * 16
+    const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bw * 0.7), bmat)
+    const x = u * W / 2, z = v * D / 2
+    const west = 1 - 0.55 * THREE.MathUtils.smoothstep(u, 0.25, 0.95)
+    b.position.set(x, Math.max(0, H * west * 0.9 - 30) * hash(k, 5) + bh / 2, z)
+    group.add(b)
+  }
+  group.position.copy(ENOSHIMA)
+  group.traverse(o => { o.userData.distant = true })
+  return group
+}
+
+export function buildTerrain() {
+  const group = new THREE.Group()
+  group.name = 'terrain'
+  railway(group)
+  slopeRoad(group)
+  route134(group)
+  roadMarkings(group)
+  beachAndDistance(group)
+  buildHouses(group)
+  buildFoliage(group)
+  group.traverse(o => { if (o.isMesh && o.receiveShadow === false && !o.userData.distant) o.receiveShadow = true })
+  return group
+}

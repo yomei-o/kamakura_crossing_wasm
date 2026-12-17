@@ -1,0 +1,215 @@
+// Canvas-drawn textures for the crossing props: hazard stripes, sign faces, stickers, LEDs.
+// All drawn once at startup.
+
+import * as THREE from 'three'
+import { canvasTexture } from '../materials.js'
+
+const JP = '"Yu Gothic","Hiragino Sans","Noto Sans JP","Meiryo",sans-serif'
+
+function rng(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647) }
+
+// Light grime / chips so painted faces do not look vector-clean.
+function grit(c, w, h, seed = 3, amount = 1) {
+  const r = rng(seed)
+  for (let i = 0; i < (w * h) / 60 * amount; i++) {
+    c.fillStyle = r() < 0.7 ? `rgba(40,35,30,${r() * 0.12})` : `rgba(255,250,240,${r() * 0.1})`
+    c.fillRect(r() * w, r() * h, 1 + r() * 3, 1 + r() * 2)
+  }
+}
+
+const YEL = [232, 176, 12], BLK = [24, 22, 20]
+
+// Hazard stripes. kind 'diag': 45-degree stripes, `pairs` yellow+black pairs per tile.
+// kind 'band': bands across v (along a pipe's length).
+function stripes(kind, pairs, cA = YEL, cB = BLK, seed = 5) {
+  const t = canvasTexture(256, 256, (c, w, h) => {
+    const img = c.createImageData(w, h)
+    const r = rng(seed)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const f = kind === 'diag' ? (x + y) / w : y / h
+      const on = Math.floor(f * pairs * 2) % 2 === 0
+      const col = on ? cA : cB
+      const n = 0.93 + r() * 0.12
+      const i = (y * w + x) * 4
+      img.data[i] = Math.min(255, col[0] * n); img.data[i + 1] = Math.min(255, col[1] * n); img.data[i + 2] = Math.min(255, col[2] * n); img.data[i + 3] = 255
+    }
+    c.putImageData(img, 0, 0)
+    grit(c, w, h, seed, 0.6)
+  })
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  return t
+}
+
+export const tex = {
+  // tile covers `period` metres when UVs are in metres (see stripe materials in props.js)
+  diag: () => stripes('diag', 2),
+  band: () => stripes('band', 1),
+  redWhite: () => stripes('band', 2, [200, 30, 28], [236, 234, 228], 9),
+
+  noParking: () => canvasTexture(256, 256, (c, w, h) => {
+    const cx = w / 2, cy = h / 2, r = w / 2
+    c.fillStyle = '#eeeeea'; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill()
+    c.fillStyle = '#c42020'; c.beginPath(); c.arc(cx, cy, r * 0.965, 0, Math.PI * 2); c.fill()
+    c.fillStyle = '#1d4c9c'; c.beginPath(); c.arc(cx, cy, r * 0.79, 0, Math.PI * 2); c.fill()
+    c.save(); c.beginPath(); c.arc(cx, cy, r * 0.8, 0, Math.PI * 2); c.clip()
+    c.strokeStyle = '#c42020'; c.lineWidth = w * 0.1
+    c.beginPath(); c.moveTo(cx - r, cy - r); c.lineTo(cx + r, cy + r); c.stroke(); c.restore()
+    grit(c, w, h, 11)
+  }),
+
+  pedestrian: () => canvasTexture(256, 256, (c, w, h) => {
+    c.fillStyle = '#f0f0ec'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#1f55a8'; c.fillRect(6, 6, w - 12, h - 12)
+    c.fillStyle = '#f4f4f0'
+    c.beginPath(); c.moveTo(w / 2, h * 0.1); c.lineTo(w * 0.9, h * 0.86); c.lineTo(w * 0.1, h * 0.86); c.closePath(); c.fill()
+    c.fillStyle = '#151515'
+    for (let i = 0; i < 4; i++) c.fillRect(w * (0.3 + i * 0.11), h * 0.76, w * 0.06, h * 0.06)
+    c.beginPath(); c.arc(w * 0.5, h * 0.36, w * 0.045, 0, Math.PI * 2); c.fill()
+    c.lineCap = 'round'; c.strokeStyle = '#151515'; c.lineWidth = w * 0.045
+    c.beginPath(); c.moveTo(w * 0.5, h * 0.43); c.lineTo(w * 0.47, h * 0.6)
+    c.moveTo(w * 0.47, h * 0.6); c.lineTo(w * 0.4, h * 0.73)
+    c.moveTo(w * 0.47, h * 0.6); c.lineTo(w * 0.57, h * 0.72)
+    c.moveTo(w * 0.42, h * 0.52); c.lineTo(w * 0.5, h * 0.45); c.lineTo(w * 0.59, h * 0.53)
+    c.stroke()
+    grit(c, w, h, 13)
+  }),
+
+  stop: () => canvasTexture(256, 222, (c, w, h) => {
+    const tri = (inset, col) => {
+      c.fillStyle = col; c.beginPath()
+      c.moveTo(inset * 1.7, inset); c.lineTo(w - inset * 1.7, inset); c.lineTo(w / 2, h - inset * 2); c.closePath(); c.fill()
+    }
+    tri(0, '#f0f0ea'); tri(9, '#c8231e')
+    c.fillStyle = '#f6f6f2'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 50px ${JP}`
+    c.fillText('止まれ', w / 2, h * 0.3)
+    grit(c, w, h, 17)
+  }),
+
+  crossingAhead: () => canvasTexture(256, 256, (c, w, h) => {
+    const d = (inset, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(w / 2, inset); c.lineTo(w - inset, h / 2); c.lineTo(w / 2, h - inset); c.lineTo(inset, h / 2); c.closePath(); c.fill() }
+    d(0, '#1a1a1a'); d(8, '#f2c21b'); d(16, '#1a1a1a'); d(20, '#f2c21b')
+    c.fillStyle = '#1a1a1a'
+    // steam locomotive silhouette
+    c.fillRect(w * 0.3, h * 0.45, w * 0.36, h * 0.1)
+    c.fillRect(w * 0.55, h * 0.37, w * 0.13, h * 0.18)
+    c.fillRect(w * 0.34, h * 0.39, w * 0.05, h * 0.07)
+    for (const x of [0.36, 0.47, 0.6]) { c.beginPath(); c.arc(w * x, h * 0.58, w * 0.045, 0, Math.PI * 2); c.fill() }
+    c.fillRect(w * 0.27, h * 0.63, w * 0.46, h * 0.015)
+    grit(c, w, h, 19)
+  }),
+
+  intersectionName: () => canvasTexture(512, 128, (c, w, h) => {
+    c.fillStyle = '#e6e8ea'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#1d4a96'; c.fillRect(4, 4, w - 8, h - 8)
+    c.fillStyle = '#f5f5f2'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 60px ${JP}`; c.fillText('鎌倉高校前', w / 2, h * 0.4)
+    c.font = `26px sans-serif`; c.fillText('Kamakurakokomae', w / 2, h * 0.8)
+    grit(c, w, h, 23)
+  }),
+
+  routeSign: () => canvasTexture(512, 296, (c, w, h) => {
+    c.fillStyle = '#e6e8ea'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#1d4a96'; c.fillRect(5, 5, w - 10, h - 10)
+    c.strokeStyle = '#f2f2ee'; c.fillStyle = '#f2f2ee'; c.lineWidth = 10
+    // T-junction diagram: straight bar along the bottom, stub up
+    c.beginPath(); c.moveTo(40, h * 0.62); c.lineTo(w - 40, h * 0.62); c.moveTo(w / 2, h * 0.62); c.lineTo(w / 2, h * 0.9); c.stroke()
+    const head = (x, dir) => { c.beginPath(); c.moveTo(x, h * 0.62 - 20); c.lineTo(x + dir * 26, h * 0.62); c.lineTo(x, h * 0.62 + 20); c.fill() }
+    head(36, -1); head(w - 36, 1)
+    c.textBaseline = 'middle'; c.font = `bold 44px ${JP}`
+    c.textAlign = 'left'; c.fillText('鎌倉', 34, h * 0.3)
+    c.textAlign = 'right'; c.fillText('江の島', w - 34, h * 0.3)
+    c.font = `18px sans-serif`
+    c.textAlign = 'left'; c.fillText('Kamakura', 36, h * 0.46)
+    c.textAlign = 'right'; c.fillText('Enoshima', w - 36, h * 0.46)
+    // Route 134 shield (inverted pentagon)
+    const sx = w / 2, sy = h * 0.28
+    c.fillStyle = '#f2f2ee'; c.beginPath(); c.moveTo(sx - 46, sy - 40); c.lineTo(sx + 46, sy - 40); c.lineTo(sx + 46, sy + 14); c.lineTo(sx, sy + 46); c.lineTo(sx - 46, sy + 14); c.closePath(); c.fill()
+    c.fillStyle = '#1d4a96'; c.beginPath(); c.moveTo(sx - 40, sy - 34); c.lineTo(sx + 40, sy - 34); c.lineTo(sx + 40, sy + 11); c.lineTo(sx, sy + 39); c.lineTo(sx - 40, sy + 11); c.closePath(); c.fill()
+    c.fillStyle = '#f2f2ee'; c.textAlign = 'center'; c.font = `bold 36px sans-serif`; c.fillText('134', sx, sy + 2)
+    c.font = `bold 13px ${JP}`; c.fillText('国道', sx, sy - 24)
+    grit(c, w, h, 29)
+  }),
+
+  cabinetSticker: () => canvasTexture(256, 340, (c, w, h) => {
+    c.fillStyle = '#f3f1ea'; c.fillRect(0, 0, w, h)
+    c.strokeStyle = '#d02420'; c.lineWidth = 6; c.strokeRect(6, 6, w - 12, h - 12)
+    // prohibition pictogram: walking person in a red ring with slash
+    const cx = w / 2, cy = h * 0.33, r = w * 0.27
+    c.fillStyle = '#1a1a1a'
+    c.beginPath(); c.arc(cx, cy - r * 0.45, r * 0.14, 0, Math.PI * 2); c.fill()
+    c.lineCap = 'round'; c.strokeStyle = '#1a1a1a'; c.lineWidth = 11
+    c.beginPath(); c.moveTo(cx, cy - r * 0.28); c.lineTo(cx - 3, cy + r * 0.2)
+    c.lineTo(cx - r * 0.3, cy + r * 0.62); c.moveTo(cx - 3, cy + r * 0.2); c.lineTo(cx + r * 0.3, cy + r * 0.6)
+    c.moveTo(cx - r * 0.35, cy); c.lineTo(cx, cy - r * 0.2); c.lineTo(cx + r * 0.35, cy + r * 0.05); c.stroke()
+    c.strokeStyle = '#d02420'; c.lineWidth = 14
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke()
+    c.beginPath(); c.moveTo(cx - r * 0.7, cy - r * 0.7); c.lineTo(cx + r * 0.7, cy + r * 0.7); c.stroke()
+    c.fillStyle = '#c81f1b'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 40px ${JP}`; c.fillText('立入禁止', w / 2, h * 0.7)
+    c.fillStyle = '#222'; c.font = `bold 19px ${JP}`; c.fillText('関係者以外', w / 2, h * 0.82)
+    c.font = `15px ${JP}`; c.fillText('江ノ島電鉄', w / 2, h * 0.9)
+    grit(c, w, h, 31, 1.5)
+  }),
+
+  cabinetLabel: () => canvasTexture(256, 160, (c, w, h) => {
+    c.fillStyle = '#f2f2ec'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#2f8a4a'; c.fillRect(0, 0, w, h * 0.3)
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 26px ${JP}`; c.fillText('踏切制御箱', w / 2, h * 0.15)
+    c.fillStyle = '#222'; c.font = `18px ${JP}`
+    c.fillText('鎌倉高校前1号踏切', w / 2, h * 0.5); c.fillText('異常時連絡先', w / 2, h * 0.68)
+    c.font = `bold 18px sans-serif`; c.fillText('0466-xx-xxxx', w / 2, h * 0.85)
+    grit(c, w, h, 37, 1.5)
+  }),
+
+  sosButton: () => canvasTexture(128, 180, (c, w, h) => {
+    c.fillStyle = '#eceae2'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#e8b414'; c.fillRect(0, 0, w, h * 0.3)
+    c.fillStyle = '#1a1a1a'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 20px ${JP}`; c.fillText('非常ボタン', w / 2, h * 0.15)
+    c.fillStyle = '#b81c18'; c.beginPath(); c.arc(w / 2, h * 0.6, w * 0.26, 0, Math.PI * 2); c.fill()
+    c.fillStyle = '#e03a30'; c.beginPath(); c.arc(w / 2 - 4, h * 0.6 - 4, w * 0.18, 0, Math.PI * 2); c.fill()
+    c.fillStyle = '#222'; c.font = `13px ${JP}`; c.fillText('押してください', w / 2, h * 0.9)
+    grit(c, w, h, 41, 1.5)
+  }),
+
+  polePlate: (n) => canvasTexture(64, 192, (c, w, h) => {
+    c.fillStyle = '#f0f0ea'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#1d4a96'; c.fillRect(0, 0, w, h * 0.22)
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 16px ${JP}`; c.fillText('東電', w / 2, h * 0.11)
+    c.fillStyle = '#111'; c.font = `bold 17px ${JP}`
+    'ＫＫ高校'.split('').forEach((ch, i) => c.fillText(ch, w / 2, h * (0.32 + i * 0.12)))
+    c.font = `bold 16px sans-serif`; c.fillText(String(n), w / 2, h * 0.92)
+    grit(c, w, h, 43 + n, 2)
+  }),
+
+  // LED arrow (white on black, dotted) for emissiveMap; points LEFT. Flip U for a right arrow.
+  arrowLED: () => canvasTexture(128, 96, (c, w, h) => {
+    const a = document.createElement('canvas'); a.width = w; a.height = h
+    const g = a.getContext('2d')
+    g.fillStyle = '#fff'
+    g.beginPath(); g.moveTo(w * 0.1, h / 2); g.lineTo(w * 0.48, h * 0.1); g.lineTo(w * 0.48, h * 0.34); g.lineTo(w * 0.9, h * 0.34)
+    g.lineTo(w * 0.9, h * 0.66); g.lineTo(w * 0.48, h * 0.66); g.lineTo(w * 0.48, h * 0.9); g.closePath(); g.fill()
+    const px = g.getImageData(0, 0, w, h).data
+    c.fillStyle = '#000'; c.fillRect(0, 0, w, h)
+    for (let y = 3; y < h; y += 7) for (let x = 3; x < w; x += 7) {
+      const on = px[(y * w + x) * 4] > 128
+      c.fillStyle = on ? '#fff' : '#0d0d0d'
+      c.beginPath(); c.arc(x, y, 2.6, 0, Math.PI * 2); c.fill()
+    }
+  }),
+
+  speakerGrill: () => canvasTexture(64, 64, (c, w, h) => {
+    c.fillStyle = '#3a3c3e'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#0c0c0c'
+    for (let y = 6; y < h; y += 8) for (let x = 6; x < w; x += 8) { c.beginPath(); c.arc(x, y, 2.2, 0, Math.PI * 2); c.fill() }
+  }),
+
+  cabinetVent: () => canvasTexture(128, 128, (c, w, h) => {
+    c.fillStyle = '#b6b9b8'; c.fillRect(0, 0, w, h)
+    for (let y = 8; y < h - 4; y += 10) { c.fillStyle = '#4d5050'; c.fillRect(8, y, w - 16, 4); c.fillStyle = '#dfe1df'; c.fillRect(8, y + 4, w - 16, 2) }
+    grit(c, w, h, 47, 2)
+  }),
+}

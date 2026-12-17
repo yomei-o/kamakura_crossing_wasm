@@ -1,0 +1,47 @@
+# kamakura_crossing_wasm
+
+江ノ電・鎌倉高校前1号踏切の夕景を、**WebGL も WebGPU も使わずに**歩ける WASM 版です（作業中）。
+坂の上から踏切の手前まで歩けます。江ノ電は 75 秒ごとに左右交互に通過し、警報機の点滅・遮断桿・矢印灯が時刻表どおりに動きます。
+
+**デモ: https://yomei-o.github.io/kamakura_crossing_wasm/** ・ [計測表示つき](https://yomei-o.github.io/kamakura_crossing_wasm/?perf=1)
+
+操作: クリックで開始、`WASD` で歩く、マウスで見回す、`Shift` で速く、`R` で最初の位置、`P` で計測表示、`F` で全画面。
+
+- シーン（坂道・踏切・警報機・架線・電柱・家・植栽・江ノ電・江の島）は、three.js 版のシーンのコード（`scene/`）がブラウザ上でそのまま組み立てます。three.js はジオメトリとキャンバスを作るだけで、描画には使いません。
+- 描画は C++ のソフトウェアラスタライザ（`src/`、[tokyo_platform_wasm](https://github.com/yomei-o/tokyo_platform_wasm) の描画核がベース）です。
+  - 間接光（GI）は CPU のパストレーサ（`tools/gibake.cpp`）で前もって焼いたプローブ（`docs/gi.bin`）から求めます。
+  - 太陽は影マップで計算し、電車と遮断桿の影は毎フレーム描き直します。
+  - ピクセルごとに太陽の鏡面反射（GGX）を計算します。
+  - 海は波・フレネル反射・太陽の光の道をピクセルごとに計算します。
+  - 潮霞の大気、自動露出、ブルーム、光芒、AgX のトーンカーブ、樽型歪み、フィルムグレインを再現しています。
+- マルチスレッドで描きます（`sw.js` で cross-origin isolation にします）。使えない環境では 1 スレッド版で動きます。描画の解像度は自動で変わります。
+- URL オプション: `?perf=1`、`?scale=0.5`（解像度を固定）、`?st`（1 スレッド版）、`?time=8`（開始時刻）、`?gis=0.6`（GI の強さ）、`?view=crossing`。
+
+## three.js 版との違い
+
+法線マップ・ラフネスマップ・風化シェーダ（錆・塩・苔の筋）はまだありません。拡散光は頂点ごとです。
+
+## 中身
+
+| | |
+|---|---|
+| `scene/` | three.js 版のシーンのコード（WASM 版では拡散テクスチャだけを読むように変更） |
+| `bake/` | シーンの組み立て（`scene.js`）と書き出し（`export.js`）、Node での書き出し、空（`sky.mjs`）、ページ用ビルド |
+| `web/` | ページの入口（`main.js`） |
+| `src/` | C++ レンダラと WASM の API |
+| `tools/` | `gibake.cpp`（GI プローブを焼く）、`shot.cpp`（ネイティブで PNG を描く確認用） |
+| `docs/` | GitHub Pages |
+
+## ビルド
+
+```sh
+sh build/web.sh       # docs/ を作る（空、テクスチャ、app.js、kc{,_mt}.wasm）
+sh build/gi.sh        # docs/gi.bin（シーンを書き出して CPU で GI を焼く、数分）
+sh build/native.sh    # 確認用の build/native/{shot,gibake}.exe（MSVC）
+build/native/shot.exe .cache/scene.bin docs out.png
+(cd bake && node check.mjs)   # WebGL/WebGPU を切った Chrome で docs/ を開いてスクリーンショット
+```
+
+どのスクリプトも `build/lowpri.sh` を読み込み、優先度「低」・1 コアで動きます（`CORES`・`PRIORITY` で変更）。
+
+素材: テクスチャと空は [Poly Haven](https://polyhaven.com/)（CC0）です。
