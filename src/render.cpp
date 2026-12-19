@@ -255,6 +255,7 @@ struct DrawCtx {
   float time;
   bool blend,additive,cutout,depthWrite,basic,useShadow,sea,spec;
   float alpha2;   // GGX roughness^4
+  float rough;
   Vec3 f0;
   float alphaTest,opacity;
   float shadowPerDepth;
@@ -398,14 +399,28 @@ void rasterTri(DrawCtx& c,const SV& v0,const SV& v1,const SV& v2) {
           cr=ar+r*a[A_DR]*sh*w;
           cg=ag+g*a[A_DG]*sh*w;
           cb=ab+b*a[A_DB]*sh*w;
-          if(c.spec&&sh>0){
-            // Sun specular (GGX, Smith height-correlated, Schlick): the glare of the low sun
-            // on asphalt, rails and paint, which the per-vertex terms cannot carry.
+          if(c.spec){
             const Light& Lt=c.s->light;
             Vec3 N=normalize({a[A_NX],a[A_NY],a[A_NZ]});
             Vec3 Vv=normalize(c.cam-Vec3(a[A_WX]*w,a[A_WY]*w,a[A_WZ]*w));
-            float NdL=dot(N,Lt.sunDir);
             float NdV=dot(N,Vv);
+            if(NdV<0&&c.blend){N=N*-1;NdV=-NdV;}
+            if(NdV>0){
+              // Sky reflection: the sharp sky for smooth surfaces, the ambient cube for rough
+              // ones; Fresnel toward grazing angles fades with roughness. It counts as
+              // indirect light, so the AO pass darkens it in corners and under things.
+              Vec3 R=N*(2*NdV)-Vv;
+              float rr=c.rough;
+              Vec3 env=rr<.6f?mixv(c.s->sky.at(R),c.s->sky.ambient(R),rr/.6f):c.s->sky.ambient(R);
+              if(R.y<0)env=env*std::max(.25f,1+R.y*3);   // below the horizon: the ground, darker
+              float fw=std::pow(1-NdV,5.f)*(1-rr)*(1-rr);
+              float er=env.x*(c.f0.x+(1-c.f0.x)*fw),eg=env.y*(c.f0.y+(1-c.f0.y)*fw),eb=env.z*(c.f0.z+(1-c.f0.z)*fw);
+              cr+=er;cg+=eg;cb+=eb;ar+=er;ag+=eg;ab+=eb;
+            }
+            if(sh>0){
+            // Sun specular (GGX, Smith height-correlated, Schlick): the glare of the low sun
+            // on asphalt, rails and paint, which the per-vertex terms cannot carry.
+            float NdL=dot(N,Lt.sunDir);
             if(NdL>0&&NdV>0){
               Vec3 Hh=normalize(Vv+Lt.sunDir);
               float NdH=std::max(0.f,dot(N,Hh)),VdH=std::max(0.f,dot(Vv,Hh));
@@ -419,6 +434,7 @@ void rasterTri(DrawCtx& c,const SV& v0,const SV& v1,const SV& v2) {
               float k=std::min(D*vis*NdL,6.f)*sh;
               float fr=c.f0.x+(1-c.f0.x)*fw,fg=c.f0.y+(1-c.f0.y)*fw,fb=c.f0.z+(1-c.f0.z)*fw;
               cr+=Lt.sunRadiance.x*k*fr;cg+=Lt.sunRadiance.y*k*fg;cb+=Lt.sunRadiance.z*k*fb;
+            }
             }
           }
         }
@@ -709,6 +725,7 @@ void drawBand(const View& V,Frame& f,int y0,int y1,DrawStats& st,long long* coun
       bool tiled=c.tex&&c.tex->repeatS&&c.tex->repeatT;
       float rough=std::clamp(m.rough*(tiled?.78f:1.f),.08f,1.f);
       c.alpha2=rough*rough*rough*rough;
+      c.rough=rough;
       c.spec=!c.basic&&!c.sea&&!(m.flags&(M_FOLIAGE|M_MARKING))&&rough<.97f;
       Vec3 alb=m.color;
       if(c.tex)alb=alb*c.tex->average;
