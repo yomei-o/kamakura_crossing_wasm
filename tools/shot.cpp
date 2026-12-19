@@ -49,6 +49,8 @@ int main(int argc,char** argv) {
   lap("shadows");
   kc::setThreads(getenv("KC_THREADS")?atoi(getenv("KC_THREADS")):1);
   kc::Frame f;f.resize(W,H);
+  if(getenv("KC_AO"))f.aoStrength=(float)atof(getenv("KC_AO"));
+  if(getenv("KC_AOR"))f.aoRadius=(float)atof(getenv("KC_AOR"));
   kc::Post post;
   if(getenv("KC_NOPOST")){post.grain=0;post.distortion=0;}
   int frames=getenv("KC_FRAMES")?atoi(getenv("KC_FRAMES")):24;
@@ -59,6 +61,7 @@ int main(int argc,char** argv) {
   }
   printf("render %.1f ms: %d clusters (%d occluded), %lld vertices, %d triangles, %d set up, %lld px tested, %lld shaded, ev %.2f\n",
     st.ms,st.clusters,st.occluded,st.vertices,st.triangles,st.setup,st.tested,st.pixels,f.ev);
+  if(getenv("KC_AODEBUG"))for(size_t i=0;i<(size_t)W*H;i++){uint32_t g=(uint32_t)(f.ao[i]*255);f.rgba[i]=g|g<<8|g<<16;}
   std::vector<uint8_t> px((size_t)W*H*3);
   for(size_t i=0;i<(size_t)W*H;i++){px[i*3]=f.rgba[i]&255;px[i*3+1]=(f.rgba[i]>>8)&255;px[i*3+2]=(f.rgba[i]>>16)&255;}
   stbi_write_png(argv[3],W,H,3,px.data(),W*3);

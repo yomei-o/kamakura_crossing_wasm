@@ -118,6 +118,7 @@ API int kc_probes(const uint8_t* data,int size) {
   return loadProbes(data,size,app->scene.probes);
 }
 API void kc_gi_strength(float s) { if(!app)app=new App(); app->scene.light.giStrength=s; }
+API void kc_ao(float strength,float radius) { if(!app)app=new App(); app->frame.aoStrength=strength; if(radius>0)app->frame.aoRadius=radius; }
 API int kc_texture(int w,int h,int flags,const char* name,const uint32_t* rgba) {
   return addTexture(app->scene,w,h,flags,name,rgba);
 }

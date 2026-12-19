@@ -12,10 +12,11 @@
   - 間接光（GI）は CPU のパストレーサ（`tools/gibake.cpp`）で前もって焼いたプローブ（`docs/gi.bin`）から求めます。
   - 太陽は影マップで計算し、電車と遮断桿の影は毎フレーム描き直します。
   - ピクセルごとに太陽の鏡面反射（GGX）を計算します。
+  - 環境遮蔽（AO）は画面空間の GTAO です。半分の解像度で毎フレーム向きを変えて求め、奥行きを見ながら拡大して間接光から引きます（[three-gtvbao](https://github.com/norio/three-gtvbao) と同じ考え方）。
   - 海は波・フレネル反射・太陽の光の道をピクセルごとに計算します。
   - 潮霞の大気、自動露出、ブルーム、光芒、AgX のトーンカーブ、樽型歪み、フィルムグレインを再現しています。
 - マルチスレッドで描きます（`sw.js` で cross-origin isolation にします）。使えない環境では 1 スレッド版で動きます。描画の解像度は自動で変わります。
-- URL オプション: `?perf=1`、`?scale=0.5`（解像度を固定）、`?st`（1 スレッド版）、`?time=8`（開始時刻）、`?gis=0.6`（GI の強さ）、`?view=crossing`。
+- URL オプション: `?perf=1`、`?scale=0.5`（解像度を固定）、`?st`（1 スレッド版）、`?time=8`（開始時刻）、`?gis=0.6`（GI の強さ）、`?ao=0`（AO を切る、`?aor=0.9` で半径 m）、`?view=crossing`。
 
 ## three.js 版との違い
 
@@ -38,9 +39,11 @@
 sh build/web.sh       # docs/ を作る（空、テクスチャ、app.js、kc{,_mt}.wasm）
 sh build/gi.sh        # docs/gi.bin（シーンを書き出して CPU で GI を焼く、数分）
 sh build/native.sh    # 確認用の build/native/{shot,gibake}.exe（MSVC）
-build/native/shot.exe .cache/scene.bin docs out.png
+build/native/shot.exe .cache/scene.bin docs out.png   # KC_AO=0 で AO なし、KC_AODEBUG=1 で AO だけ
 (cd bake && node check.mjs)   # WebGL/WebGPU を切った Chrome で docs/ を開いてスクリーンショット
 ```
+
+Mac でも動きます（ネイティブは clang、emsdk は `~/.local/opt/emsdk` か `EMSDK=`、Chrome は `CHROME=`）。
 
 どのスクリプトも `build/lowpri.sh` を読み込み、優先度「低」・1 コアで動きます（`CORES`・`PRIORITY` で変更）。
 

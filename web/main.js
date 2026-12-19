@@ -67,6 +67,7 @@ async function boot() {
     M._free(p)
   }
   if (params.has('gis')) M._kc_gi_strength(parseFloat(params.get('gis')))
+  if (params.has('ao') || params.has('aor')) M._kc_ao(parseFloat(params.get('ao') ?? '1'), parseFloat(params.get('aor') ?? '0'))
   progress(5, '踏切を組み立て中（three.js のシーンのコードをそのまま実行）')
   await yieldPage()
   const steps = ['terrain', 'props', 'train', 'textures']
