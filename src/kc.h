@@ -117,6 +117,8 @@ struct Sky {
   Vec3 cube[6];                // cosine-weighted mean radiance around +X -X +Y -Y +Z -Z
   void buildCube();
   Vec3 ambient(Vec3 n) const;  // ambient-cube lookup of `cube`
+  bool hasSun=false;           // sky.bin carries the sun it was made for ('SUN0' trailer)
+  Vec3 sunDir,sunRadiance;
 };
 
 // GI: mean incoming radiance per axis lobe on a regular grid (tools/gibake.cpp).

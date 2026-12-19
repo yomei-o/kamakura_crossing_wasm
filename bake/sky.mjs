@@ -21,7 +21,12 @@ const arg = process.argv[2] ?? 'atmos'
 const ATMOS = arg === 'atmos'
 const name = ATMOS ? 'kloppenheim_06_puresky' : arg
 const out = resolve(here, process.argv[3] ?? '../docs/sky.bin')
-const SUN = new T.Vector3(0.24, 0.105, -0.95).normalize()   // scene/world.js SUN_DIR
+// The evening sun (scene/world.js SUN_DIR) sets the brightness scale; SUN=x,y,z bakes another
+// time of day with the same sun above the atmosphere (e.g. SUN=0.35,0.78,-0.52 for midday).
+const SUNSET = new T.Vector3(0.24, 0.105, -0.95).normalize()
+const TARGET = process.env.SUN ? new T.Vector3(...process.env.SUN.split(',').map(Number)).normalize() : SUNSET
+const DAY = TARGET.y > 0.3
+let SUN = SUNSET
 const PU = SKIES[name].u, PE = SKIES[name].elev * Math.PI / 180
 
 const b = readFileSync(resolve(here, '../assets/hdr', name + '_2k.hdr'))
@@ -46,7 +51,7 @@ function skyRadiance(x, y, z) {
   const elev = Math.asin(Math.max(-1, Math.min(1, y)))
   const sunElev = Math.asin(SUN.y)
   const az = Math.atan2(z, x) - Math.atan2(SUN.z, SUN.x) + (PU - 0.5) * 2 * Math.PI
-  const tilt = (sunElev - PE) * (1 - sstep(sunElev, 1.55, elev))
+  const tilt = DAY ? 0 : (sunElev - PE) * (1 - sstep(sunElev, 1.55, elev))
   const pe = elev - tilt
   let u = az * 0.15915494 + 0.5; u -= Math.floor(u)
   const v = Math.min(0.999, Math.max(0.001, pe * 0.31830989 + 0.5))
@@ -130,6 +135,7 @@ if (ATMOS) {
   }
   const atmosG = (x, y, z) => { const a = atmos(x, y, z), g = graded(x, y, z); return [a[0] * g[0], a[1] * g[1], a[2] * g[2]] }
   const scale = meanUpper(skyRadiance) / meanUpper(atmosG) * +(process.env.SKY_GAIN ?? 1)
+  SUN = TARGET   // brightness fixed by the evening sky; now the sky for the wanted sun
   // Cloud detail of the panorama: its brightness over a blurred copy (a 128x64 average).
   const LW = 128, LH = 64, low = new Float32Array(LW * LH)
   for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
@@ -182,7 +188,8 @@ if (ATMOS) {
     const near = Math.hypot(x - SUN.x, y - SUN.y, z - SUN.z)
     const fade = sstep(0.02, 0.12, y) * sstep(0.08, 0.35, near)
     const d = Math.min(1.8, Math.max(0.6, lp / Math.max(1e-6, lowAt(x, y, z))))
-    const cloud = Math.pow(d, 0.85 * fade)
+    // midday: only the brighter clouds, as thin white streaks over a clear blue sky
+    const cloud = DAY ? Math.max(1, Math.pow(d, 1.1 * fade)) : Math.pow(d, 0.85 * fade)
     // Cloud light: warm toward the sun.
     const warm = Math.max(0, cloud - 1) * (1 - sstep(0.2, 1.2, near))
     c = c.map((v, k) => v * cloud * (1 + warm * [0.35, 0.1, -0.15][k]))
@@ -208,6 +215,28 @@ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const ex = Math.ceil(Math.log2(m) + 1e-9), s = 256 / Math.pow(2, ex)
   o[i] = Math.min(255, Math.floor(r * s)); o[i + 1] = Math.min(255, Math.floor(g * s)); o[i + 2] = Math.min(255, Math.floor(bl * s)); o[i + 3] = ex + 128
 }
+// Sun at the ground for this sky: the evening sun (SUN_COLOR * SUN_INTENSITY) is the light that
+// is left after its path through the atmosphere; other times get the same light above it.
+function transmit(d) {
+  const L = 64, ls = rayExit(4, d.x, Math.max(d.y, 0.0), d.z), dl = ls / L
+  let r = 0, m = 0, oz = 0
+  for (let j = 0; j < L; j++) {
+    const t = (j + 0.5) * dl, qx = d.x * t, qy = RE + 4 + d.y * t, qz = d.z * t
+    const h = Math.hypot(qx, qy, qz) - RE
+    r += Math.exp(-h / HR) * dl; m += Math.exp(-h / HM) * dl; oz += ozone(h) * dl
+  }
+  return [0, 1, 2].map(k => Math.exp(-(BR[k] * r + BM * 1.1 * m + BO[k] * oz)))
+}
+const t0 = transmit(SUNSET), t1 = transmit(TARGET)
+// The evening colour is graded, not physical: carry over the brightness ratio only and give
+// a high sun a near-white colour.
+const Y = t => 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]
+const col = DAY ? [1.0, 0.96, 0.9] : [1.0, 0.74, 0.5]
+const sunRad = col.map(c => 7.5 * 0.777 * c / Y(col) * (DAY ? Y(t1) / Y(t0) : 1))
+const trailer = new DataView(new ArrayBuffer(28))
+;[83, 85, 78, 48].forEach((c, i) => trailer.setUint8(i, c))   // 'SUN0'
+;[TARGET.x, TARGET.y, TARGET.z, ...sunRad].forEach((v, i) => trailer.setFloat32(4 + i * 4, v, true))
+console.log('sun', TARGET.toArray().map(v => v.toFixed(3)).join(','), 'radiance', sunRad.map(v => v.toFixed(2)).join(','))
 mkdirSync(dirname(out), { recursive: true })
-writeFileSync(out, o)
+writeFileSync(out, Buffer.concat([Buffer.from(o), Buffer.from(trailer.buffer)]))
 console.log(ATMOS ? 'atmos+' + name : name, pw + 'x' + ph, '->', W + 'x' + H, out)

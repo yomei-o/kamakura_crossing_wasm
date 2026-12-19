@@ -142,6 +142,7 @@ void beginScene(Scene& s,int nMovers) {
   s=Scene();
   s.sky=std::move(sky);s.probes=std::move(pr);s.light=li;s.keepRaw=keep;s.lodSplit=lod;
   if(s.light.sunRadiance.x==0)setupLight(s.light);
+  if(s.sky.hasSun){s.light.sunDir=s.sky.sunDir;s.light.sunRadiance=s.sky.sunRadiance;}
   s.movers.assign(std::max(0,nMovers),Mover());
 }
 
@@ -239,7 +240,10 @@ bool Probes::sample(Vec3 p,Vec3 n,Vec3& out) const {
 bool loadSky(const uint8_t* data,size_t size,Sky& sky) {
   if(size<12||memcmp(data,"KCSK",4))return false;
   uint32_t w,h;memcpy(&w,data+4,4);memcpy(&h,data+8,4);
-  if(size!=12+(size_t)w*h*4)return false;
+  size_t px=12+(size_t)w*h*4;
+  if(size!=px&&size!=px+28)return false;
+  sky.hasSun=size==px+28&&!memcmp(data+px,"SUN0",4);
+  if(sky.hasSun){float f[6];memcpy(f,data+px+4,24);sky.sunDir=normalize({f[0],f[1],f[2]});sky.sunRadiance={f[3],f[4],f[5]};}
   sky.w=w;sky.h=h;sky.rgb.resize((size_t)w*h*3);
   for(size_t i=0;i<(size_t)w*h;i++){
     const uint8_t* q=data+12+i*4;

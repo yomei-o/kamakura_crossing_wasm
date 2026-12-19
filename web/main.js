@@ -58,7 +58,9 @@ class WasmSink {
 
 async function boot() {
   progress(1, 'WASM と光のデータを読み込み中')
-  const [M, sky, gi] = await Promise.all([createKC(), fetchBytes('sky.bin'), fetchBytes('gi.bin')])
+  // Time of day: ?tod=day loads the midday sky and its GI (the sun comes with the sky).
+  const day = params.get('tod') === 'day'
+  const [M, sky, gi] = await Promise.all([createKC(), fetchBytes(day ? 'sky_day.bin' : 'sky.bin'), fetchBytes(day ? 'gi_day.bin' : 'gi.bin')])
   M_ = M
   M._kc_threads(KC_THREADS)
   for (const [name, data, fn] of [['sky', sky, '_kc_sky'], ['gi', gi, '_kc_probes']]) {
@@ -124,11 +126,22 @@ function run(M, animate, movers, anim) {
     else if (e.code === 'KeyH') document.body.classList.toggle('help')
     else if (e.code === 'KeyF') toggleFull()
     else if (e.code === 'KeyP') { showInfo = !showInfo; info.hidden = !showInfo }
+    else if (e.code === 'KeyT') switchTimeOfDay()
     else if (e.code === 'Escape') document.body.classList.add('help')
   })
   addEventListener('keyup', e => { if (e.code in KEYS) M._kc_key(KEYS[e.code], 0) })
   addEventListener('blur', () => { for (const k of Object.values(KEYS)) M._kc_key(k, 0) })
   $('full').addEventListener('click', e => { e.stopPropagation(); toggleFull() })
+  // The light is baked into the vertices at load, so switching reloads with the other sky.
+  const day = params.get('tod') === 'day'
+  $('tod').textContent = day ? '夕方にする (T)' : '昼にする (T)'
+  function switchTimeOfDay() {
+    const q = new URLSearchParams(location.search)
+    if (day) q.delete('tod'); else q.set('tod', 'day')
+    const s = q.toString()
+    location.search = s ? '?' + s : ''
+  }
+  $('tod').addEventListener('click', e => { e.stopPropagation(); switchTimeOfDay() })
 
   // Touch: drag to look, hold a second finger to walk forward.
   const touches = new Map()
