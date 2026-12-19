@@ -303,6 +303,15 @@ function roadMarkings(group) {
     wornPaint(c, w, h, 11)
   }, 1024, 128)
   group.add(decal(0, 7.2, ROAD_HALF * 2 - 0.3, 2.6, zebra))
+  // Steel drain grate across the road between the crossing apron and the zebra (reference).
+  const grate = markingMaterial((c, w, h) => {
+    c.fillStyle = '#4a4a47'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#121212'
+    for (let x = 4; x < w; x += 10) c.fillRect(x, 5, 5, h - 10)
+    c.fillStyle = '#6a6964'; c.fillRect(0, 0, w, 3); c.fillRect(0, h - 3, w, 3)
+  }, 2048, 48)
+  grate.color?.set?.(0xffffff)
+  group.add(decal(0, 5.55, ROAD_HALF * 2 - 0.2, 0.28, grate, 0.008))
   // Uphill lane straight/left arrow (x>0 side).
   const arrow = markingMaterial((c, w, h) => {
     c.fillStyle = white
@@ -403,22 +412,27 @@ function railway(group) {
   }
   // Crossing deck: yellow-orange rubber/concrete panels between and beside the rails,
   // as in the reference ("踏切道" panels, sun-bleached), plus asphalt either side.
+  // Panels as in the reference: saturated orange-yellow, about 0.6 m across the road, two rows
+  // across each strip, dark joints both ways, a fine grip pattern and scuffs where wheels run.
   const deckTex = canvasTexture(1024, 256, (c, w, h) => {
-    c.fillStyle = '#c9952e'; c.fillRect(0, 0, w, h)
-    const n = 14
-    for (let i = 0; i < n; i++) {
-      const g = 0.88 + Math.random() * 0.2
-      c.fillStyle = `rgba(${210 * g | 0},${158 * g | 0},${60 * g | 0},1)`
-      c.fillRect((i / n) * w + 2, 2, w / n - 4, h - 4)
+    c.fillStyle = '#2a2017'; c.fillRect(0, 0, w, h)
+    const n = 14, rows = 2
+    for (let i = 0; i < n; i++) for (let r = 0; r < rows; r++) {
+      const g = 0.9 + Math.random() * 0.16
+      c.fillStyle = `rgb(${226 * g | 0},${150 * g | 0},${42 * g | 0})`
+      c.fillRect((i / n) * w + 3, (r / rows) * h + 3, w / n - 6, h / rows - 6)
+      // grip studs
+      c.fillStyle = 'rgba(120,70,15,.35)'
+      for (let y = (r / rows) * h + 10; y < ((r + 1) / rows) * h - 8; y += 9) for (let x = (i / n) * w + 9; x < ((i + 1) / n) * w - 7; x += 9) c.fillRect(x, y, 3, 3)
     }
-    c.strokeStyle = 'rgba(40,30,20,.75)'; c.lineWidth = 3
-    for (let i = 0; i <= n; i++) { c.beginPath(); c.moveTo((i / n) * w, 0); c.lineTo((i / n) * w, h); c.stroke() }
     c.globalCompositeOperation = 'multiply'
-    for (let i = 0; i < 2500; i++) { c.fillStyle = `rgba(90,80,70,${Math.random() * 0.12})`; c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 6, 1 + Math.random() * 3) }
+    for (let i = 0; i < 1800; i++) { c.fillStyle = `rgba(90,80,70,${Math.random() * 0.14})`; c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 8, 1 + Math.random() * 3) }
+    // tyre tracks: two darker bands per lane
+    for (const x of [0.2, 0.36, 0.64, 0.8]) { c.fillStyle = 'rgba(110,100,90,.22)'; c.fillRect(x * w - 18, 0, 36, h) }
     c.globalCompositeOperation = 'source-over'
   })
   const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.82 })
-  deckMat.userData.weather = { grime: 0.5, wear: 0.7 }
+  deckMat.userData.weather = { grime: 0.35, wear: 0.25 }
   deckMat.name = 'deck'
   const deck = new THREE.Mesh(new THREE.BoxGeometry(CROSSING.x1 - CROSSING.x0, 0.05, GAUGE - 0.16), deckMat)
   deck.position.set(0, -0.025, 0); deck.receiveShadow = true

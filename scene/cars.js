@@ -56,10 +56,10 @@ export function buildCars(world, restT = -1) {
   // Traffic: per lane a fixed speed and uneven gaps, looping over x in [-LOOP/2, LOOP/2].
   // The loop's ends are far out of sight (and hidden cars would not be exported at all), so
   // every car stays visible and simply wraps round.
-  const LOOP = 360
+  const LOOP = 600, SHOWN = 170   // past ±SHOWN the car drops out of sight under the road
   const lanes = [
-    { z: R134.z0 + 3.0, dir: 1, v: 12.5, cars: [[0, 'kei', 0xe9e8e3], [38, 'kei', 0xc9c2a8], [61, 'kei', 0x1b1c1e], [105, 'kei', 0x5d6266], [150, 'kei', 0xf2f1ec], [190, 'kei', 0xe6e6e2], [232, 'kei', 0x8a1d22], [300, 'kei', 0xa9b4a0]] },
-    { z: R134.z1 - 3.0, dir: -1, v: 11.5, cars: [[20, 'kei', 0x2a2d31], [55, 'kei', 0x9fa4a8], [92, 'kei', 0xeeeeea], [130, 'kei', 0x7a1f22], [168, 'kei', 0xd9dbd8], [215, 'kei', 0x2b2c2e], [270, 'kei', 0xf0efea], [318, 'kei', 0xb9b3a6]] },
+    { z: R134.z0 + 3.0, dir: 1, v: 12.5, cars: [[0, 'kei', 0xe9e8e3]] },
+    { z: R134.z1 - 3.0, dir: -1, v: 11.5, cars: [[330, 'kei', 0x55595c]] },
   ]
   const root = new THREE.Group()
   root.name = 'cars'
@@ -93,6 +93,7 @@ export function buildCars(world, restT = -1) {
       let x = ((x0 + lane.v * t) % LOOP + LOOP) % LOOP - LOOP / 2
       if (lane.dir < 0) x = -x
       g.position.x = x
+      g.position.y = Math.abs(x) < SHOWN ? 0 : -50
     }
   }
   update(0)
