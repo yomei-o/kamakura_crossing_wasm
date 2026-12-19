@@ -1230,6 +1230,35 @@ void post(const Scene& s,Frame& f,const Post& P,float dt,float time) {
     else f.ev+=(target-f.ev)*(1-std::exp(-dt*1.6f));
   }
   float gain=std::exp(f.ev);
+  // Contrast-adaptive sharpening (after AMD FidelityFX CAS) in a compressed space x/(1+x), so
+  // the sun and lamps do not ring: TAA, the half-texel lens resample and the upscale to the
+  // canvas all soften the image.
+  if(P.sharpen>0){
+    const float peak=-1/(8-3*std::min(1.f,P.sharpen));
+    f.scratch.resize(f.color.size());
+    int nbs=std::min(H,threadCount()*2);
+    g_pool.run(nbs,[&](int b){
+      for(int y=H*b/nbs;y<H*(b+1)/nbs;y++){
+        int ya=std::max(0,y-1),yb=std::min(H-1,y+1);
+        for(int x=0;x<W;x++){
+          int xa=std::max(0,x-1),xb=std::min(W-1,x+1);
+          size_t i=(size_t)y*W+x;
+          const float* C=f.color.data();
+          const size_t nI[4]={((size_t)ya*W+x)*3,((size_t)yb*W+x)*3,((size_t)y*W+xa)*3,((size_t)y*W+xb)*3};
+          for(int ch=0;ch<3;ch++){
+            float c=C[i*3+ch];c=c/(1+c);
+            float mn=c,mx=c,sum=0;
+            for(size_t j:nI){float v=C[j+ch];v=v/(1+v);mn=std::min(mn,v);mx=std::max(mx,v);sum+=v;}
+            float amp=mx>0?std::sqrt(std::clamp(std::min(mn,1-mx)/mx,0.f,1.f)):0;
+            float w=amp*peak;
+            float o=std::clamp((c+w*sum)/(1+4*w),0.f,.9999f);
+            f.scratch[i*3+ch]=o/(1-o);
+          }
+        }
+      }
+    });
+    f.color.swap(f.scratch);
+  }
   // Final pass.
   int nb=std::min(H,threadCount()*2);
   float tA=fract(time*13.7f)*571,tB=fract(time*7.3f)*239;

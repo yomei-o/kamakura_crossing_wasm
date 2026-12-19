@@ -53,6 +53,7 @@ int main(int argc,char** argv) {
   if(getenv("KC_AOR"))f.aoRadius=(float)atof(getenv("KC_AOR"));
   kc::Post post;
   if(getenv("KC_NOPOST")){post.grain=0;post.distortion=0;}
+  if(getenv("KC_SHARPEN"))post.sharpen=(float)atof(getenv("KC_SHARPEN"));
   int frames=getenv("KC_FRAMES")?atoi(getenv("KC_FRAMES")):24;
   kc::DrawStats st;
   for(int k=0;k<frames;k++){

@@ -185,6 +185,7 @@ struct Camera {
 struct Post {
   float distortion=.055f,aberration=.00035f,grain=.035f,vignette=.35f;
   float bloom=.22f,shafts=1;
+  float sharpen=.6f;   // contrast-adaptive sharpening (0 = off)
   bool autoExposure=true;
   float bias=0;
 };
