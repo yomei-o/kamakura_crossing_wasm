@@ -250,7 +250,7 @@ export function buildProps(world) {
     A.add(m.black, boxG(0.55, 0.05, 0.05), T(-0.27, 0, 0))
     A.add(m.dark, boxG(0.13, 0.26, 0.11), T(-0.5, -0.03, 0))
     A.add(m.dark, boxG(0.13, 0.26, 0.11), T(-0.36, -0.03, 0))
-    A.add(m.sigRed, cylG(0.035, 0.035, 0.02, 10).rotateZ(-PI / 2), T(L + 0.005, 0, 0))
+    A.add(m.black, cylG(0.034, 0.034, 0.03, 10).rotateZ(-PI / 2), T(L + 0.005, 0, 0))   // end cap
     A.build(pivot, { dynamic: true, name: 'gateArm' })
   }
 
@@ -554,15 +554,15 @@ export function buildProps(world) {
     // corner poles only carry the heads for Route 134 traffic, side-on to the walker.
     const xl = -6.7, zl = -4.75
     signalPole(xl, zl, 6.2)
-    signalHead(T(xl - 0.2, 4.7, zl, 0, -PI / 2, 0), 2)
+    signalHead(T(xl - 0.2, 4.7, zl, 0, -PI / 2, 0), 0)
     const xr = 5.7, zr = -4.75
     signalPole(xr, zr, 6.0)
-    signalHead(T(xr + 0.2, 4.6, zr, 0, PI / 2, 0), 2)
+    signalHead(T(xr + 0.2, 4.6, zr, 0, PI / 2, 0), 0)
     // seaside pole by the R134 zebra: ped signal facing the land side and a head for 134
     const xs = 9.0, zs = -17.75
     signalPole(xs, zs, 6.0)
     S.add(m.galv, pipe(V(xs, 5.6, zs), V(xs, 5.6, zs + 4.2), 0.065, 10))
-    signalHead(T(xs, 5.25, zs + 3.6, 0, PI / 2, 0), 2)
+    signalHead(T(xs, 5.25, zs + 3.6, 0, PI / 2, 0), 0)
     pedSignal(T(xs, 2.75, zs + 0.2), true)
     // overhead direction sign (F-type) further west on the seaside
     const xd = 26, zd = -17.8

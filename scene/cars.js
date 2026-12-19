@@ -1,6 +1,6 @@
-// Cars on Route 134 (static: waiting at the lights or parked on the shoulder). Each car is a
-// bevelled side profile extruded across its width, a glasshouse proud of the sides, wheels,
-// lamps and a number plate. Merged per material.
+// Cars driving along Route 134 (two narrow lanes: nobody parks here). Each car is a bevelled
+// side profile extruded across its width, a cabin with glass, wheels, lamps and number plates,
+// merged per material into its own group; update(t) moves the groups round a loop.
 
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -36,7 +36,7 @@ export function buildCars(world) {
   const tail = M.lamp(new THREE.Color(1, 0.08, 0.04), 1.2); tail.name = 'carTail'
   const plate = paint(0xe8e4d6, { rough: 0.5, name: 'plate' })
   const trim = paint(0x1c1d1e, { rough: 0.6, name: 'carTrim' })
-  const lists = new Map()
+  let lists
   const add = (mat, g, m4) => {
     g = g.index ? g.toNonIndexed() : g.clone()
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k)
@@ -48,21 +48,20 @@ export function buildCars(world) {
   const bodies = {}
   const bodyMat = c => bodies[c] ?? (bodies[c] = paint(c, { rough: 0.28, metal: 0.25, weather: { grime: 0.15, salt: 0.1 }, name: 'carPaint' }))
 
-  // x, lane z, heading (+1 = toward +X, the sea-side lane), profile, colour
-  const cars = [
-    [12.5, R134.z0 + 3.0, 1, 'hatch', 0xe9e8e3],
-    [19.0, R134.z0 + 3.0, 1, 'kei', 0xc9c2a8],
-    [-13.5, R134.z1 - 3.0, -1, 'sedan', 0x2a2d31],
-    [-21.5, R134.z1 - 3.0, -1, 'hatch', 0x9fa4a8],
-    [27.0, R134.z1 - 3.0, -1, 'kei', 0x7a1f22],
-    [-34.0, R134.z0 + 3.0, 1, 'sedan', 0x1f2f4f],
+  // Traffic: per lane a fixed speed and uneven gaps, looping over x in [-LOOP/2, LOOP/2].
+  const LOOP = 360, VIS = 165
+  const lanes = [
+    { z: R134.z0 + 3.0, dir: 1, v: 12.5, cars: [[0, 'hatch', 0xe9e8e3], [38, 'kei', 0xc9c2a8], [61, 'sedan', 0x1f2f4f], [150, 'kei', 0xf2f1ec], [232, 'hatch', 0x8a1d22]] },
+    { z: R134.z1 - 3.0, dir: -1, v: 11.5, cars: [[20, 'sedan', 0x2a2d31], [55, 'hatch', 0x9fa4a8], [130, 'kei', 0x7a1f22], [168, 'sedan', 0xd9dbd8], [270, 'kei', 0x33507a]] },
   ]
-  for (const [x, z, dir, kind, colour] of cars) {
+  const root = new THREE.Group()
+  root.name = 'cars'
+  const movers = []
+  for (const lane of lanes) for (const [x0, kind, colour] of lane.cars) {
     const P = PROFILES[kind]
-    // Car frame: front at local x = 0 pointing -X, so rotate to face `dir`.
-    const F = new THREE.Matrix4().makeTranslation(x, 0, z)
-      .multiply(new THREE.Matrix4().makeRotationY(dir > 0 ? Math.PI : 0))
-      .multiply(new THREE.Matrix4().makeTranslation(-P.L / 2, 0, 0))
+    lists = new Map()
+    // Car frame: front at local x = 0 pointing -X; centred on its length.
+    const F = new THREE.Matrix4().makeTranslation(-P.L / 2, 0, 0)
     const at = (px, py, pz) => F.clone().multiply(new THREE.Matrix4().makeTranslation(px, py, pz))
     add(bodyMat(colour), extrudeProfile(P.lower, P.W, 0.07), F)
     // Cabin: roof and pillars in body colour, glass a little proud of the cabin sides with a
@@ -89,15 +88,30 @@ export function buildCars(world) {
       add(trim, new THREE.BoxGeometry(0.08, 0.16, P.W * 2 - 0.06), at(bx, 0.42, 0))
       add(plate, new THREE.BoxGeometry(0.03, 0.12, 0.33), at(bx + (bx < 1 ? -0.035 : 0.035), 0.48, 0))
     }
+    const g = new THREE.Group()
+    g.name = 'car'
+    for (const [mat, list] of lists) {
+      const mesh = new THREE.Mesh(mergeGeometries(list, false), mat)
+      mesh.castShadow = mesh.receiveShadow = true
+      mesh.userData.dynamic = true
+      mesh.name = 'car:' + mat.name
+      g.add(mesh)
+    }
+    g.rotation.y = lane.dir > 0 ? Math.PI : 0
+    g.position.set(0, 0, lane.z)
+    root.add(g)
+    movers.push({ g, x0, lane })
   }
-  const group = new THREE.Group()
-  group.name = 'cars'
-  for (const [mat, list] of lists) {
-    const mesh = new THREE.Mesh(mergeGeometries(list, false), mat)
-    mesh.castShadow = mesh.receiveShadow = true
-    mesh.name = 'cars:' + mat.name
-    group.add(mesh)
+  world.add(root)
+  function update(t) {
+    for (const { g, x0, lane } of movers) {
+      // Spread along the loop; dir > 0 drives toward +X.
+      let x = ((x0 + lane.v * t) % LOOP + LOOP) % LOOP - LOOP / 2
+      if (lane.dir < 0) x = -x
+      g.position.x = x
+      g.visible = Math.abs(x) < VIS
+    }
   }
-  world.add(group)
-  return group
+  update(0)
+  return { group: root, update }
 }

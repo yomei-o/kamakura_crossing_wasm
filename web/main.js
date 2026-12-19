@@ -71,7 +71,7 @@ async function boot() {
   if (params.has('ao') || params.has('aor')) M._kc_ao(parseFloat(params.get('ao') ?? '1'), parseFloat(params.get('aor') ?? '0'))
   progress(5, '踏切を組み立て中（three.js のシーンのコードをそのまま実行）')
   await yieldPage()
-  const steps = ['terrain', 'props', 'train', 'textures']
+  const steps = ['terrain', 'props', 'cars', 'train', 'textures']
   const { scene, animate } = await buildWorld(async what => {
     progress(5 + (steps.indexOf(what) + 1) * 8, '踏切を組み立て中: ' + what)
     await yieldPage()

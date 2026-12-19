@@ -83,7 +83,7 @@ export async function buildWorld(step = () => {}) {
   await step('terrain')
   const props = buildProps(world)
   await step('props')
-  buildCars(world)
+  const cars = buildCars(world)
   await step('cars')
   const train = createTrain(scene)
   await step('train')
@@ -93,6 +93,7 @@ export async function buildWorld(step = () => {}) {
   const animate = t => {
     const st = train.update(t)
     props.update(t, st)
+    cars.update(t)
     scene.updateMatrixWorld(true)
     return st
   }
