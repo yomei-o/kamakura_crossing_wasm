@@ -83,7 +83,8 @@ export async function buildWorld(step = () => {}) {
   await step('terrain')
   const props = buildProps(world)
   await step('props')
-  const cars = buildCars(world, REST_T)
+  // Cars are off until they hold up next to the reference (the box models read as fake).
+  const cars = globalThis.process?.env?.KC_CARS || globalThis.location?.search?.includes('cars') ? buildCars(world, REST_T) : { update() {} }
   await step('cars')
   const train = createTrain(scene)
   await step('train')
