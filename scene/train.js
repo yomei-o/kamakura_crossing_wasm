@@ -353,6 +353,23 @@ function buildCar(mat, num, acUnits) {
       // drip rail above the door
       B.add(mat.alu, new THREE.BoxGeometry(b - a + 0.2, 0.02, 0.03), at((a + b) / 2, 3.0, s * (W + 0.012)))
     }
+    // Panel seams between the window piers, a thin molding on the colour break under the
+    // windows, and rivet rows along the sole bar and the cant rail.
+    {
+      const edges = [...SIDE_WIN, ...DOORS].sort((p, q) => p[0] - q[0])
+      for (let i = 0; i + 1 < edges.length; i++) {
+        const x = (edges[i][1] + edges[i + 1][0]) / 2
+        if (edges[i + 1][0] - edges[i][1] < 0.25) continue
+        B.add(mat.gasket, new THREE.BoxGeometry(0.006, 1.86, 0.004), at(x, 2.02, s * (W + 0.001)))
+      }
+      const x0 = X_I + 0.3, x1 = X_F - D_F - 0.1
+      B.add(mat.alu, new THREE.BoxGeometry(x1 - x0, 0.016, 0.01), at((x0 + x1) / 2, 1.72, s * (W + 0.004)))
+      const rivet = new THREE.SphereGeometry(0.008, 5, 3)
+      for (const y of [1.17, 2.97]) for (let x = x0; x <= x1; x += 0.11) {
+        if (y < 2 && DOORS.some(([a, b]) => x > a - 0.03 && x < b + 0.03)) continue
+        B.add(mat.alu, rivet, at(x, y, s * (W + 0.002)))
+      }
+    }
     // rain gutter along the roof edge
     B.add(mat.alu, new THREE.BoxGeometry(X_F - D_F - X_I - 0.4, 0.028, 0.03), at((X_F - D_F + X_I) / 2, 3.07, s * (W + 0.006)))
   }
