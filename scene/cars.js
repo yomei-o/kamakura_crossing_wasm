@@ -28,7 +28,7 @@ function extrudeProfile(pts, halfW, bevel) {
   return g.translate(0, 0, -(halfW - bevel))
 }
 
-export function buildCars(world) {
+export function buildCars(world, restT = -1) {
   const glass = paint(0x0d1114, { rough: 0.06, name: 'carGlass' })
   const tyre = paint(0x151515, { rough: 0.85, name: 'tyre' })
   const hub = paint(0xb4b8bb, { rough: 0.3, metal: 0.9, name: 'wheelHub' })
@@ -49,10 +49,12 @@ export function buildCars(world) {
   const bodyMat = c => bodies[c] ?? (bodies[c] = paint(c, { rough: 0.28, metal: 0.25, weather: { grime: 0.15, salt: 0.1 }, name: 'carPaint' }))
 
   // Traffic: per lane a fixed speed and uneven gaps, looping over x in [-LOOP/2, LOOP/2].
-  const LOOP = 360, VIS = 165
+  // The loop's ends are far out of sight (and hidden cars would not be exported at all), so
+  // every car stays visible and simply wraps round.
+  const LOOP = 360
   const lanes = [
-    { z: R134.z0 + 3.0, dir: 1, v: 12.5, cars: [[0, 'hatch', 0xe9e8e3], [38, 'kei', 0xc9c2a8], [61, 'sedan', 0x1f2f4f], [150, 'kei', 0xf2f1ec], [232, 'hatch', 0x8a1d22]] },
-    { z: R134.z1 - 3.0, dir: -1, v: 11.5, cars: [[20, 'sedan', 0x2a2d31], [55, 'hatch', 0x9fa4a8], [130, 'kei', 0x7a1f22], [168, 'sedan', 0xd9dbd8], [270, 'kei', 0x33507a]] },
+    { z: R134.z0 + 3.0, dir: 1, v: 12.5, cars: [[0, 'hatch', 0xe9e8e3], [38, 'kei', 0xc9c2a8], [61, 'sedan', 0x1b1c1e], [105, 'hatch', 0x5d6266], [150, 'kei', 0xf2f1ec], [190, 'sedan', 0xe6e6e2], [232, 'hatch', 0x8a1d22], [300, 'kei', 0xa9b4a0]] },
+    { z: R134.z1 - 3.0, dir: -1, v: 11.5, cars: [[20, 'sedan', 0x2a2d31], [55, 'hatch', 0x9fa4a8], [92, 'kei', 0xeeeeea], [130, 'kei', 0x7a1f22], [168, 'sedan', 0xd9dbd8], [215, 'hatch', 0x2b2c2e], [270, 'kei', 0xf0efea], [318, 'sedan', 0xb9b3a6]] },
   ]
   const root = new THREE.Group()
   root.name = 'cars'
@@ -104,12 +106,14 @@ export function buildCars(world) {
   }
   world.add(root)
   function update(t) {
+    // The rest pose is the one the vertex light is computed in: put every car near the junction
+    // there, inside the GI volume (out at the loop's ends it would only see the blue sky).
+    if (t === restT) { movers.forEach(({ g }, i) => { g.position.x = -24 + (i % 8) * 6.5 }); return }
     for (const { g, x0, lane } of movers) {
       // Spread along the loop; dir > 0 drives toward +X.
       let x = ((x0 + lane.v * t) % LOOP + LOOP) % LOOP - LOOP / 2
       if (lane.dir < 0) x = -x
       g.position.x = x
-      g.visible = Math.abs(x) < VIS
     }
   }
   update(0)

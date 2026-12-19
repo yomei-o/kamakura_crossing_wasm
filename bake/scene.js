@@ -83,7 +83,7 @@ export async function buildWorld(step = () => {}) {
   await step('terrain')
   const props = buildProps(world)
   await step('props')
-  const cars = buildCars(world)
+  const cars = buildCars(world, REST_T)
   await step('cars')
   const train = createTrain(scene)
   await step('train')
