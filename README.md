@@ -49,3 +49,5 @@ Mac でも動きます（ネイティブは clang、emsdk は `~/.local/opt/emsd
 どのスクリプトも `build/lowpri.sh` を読み込み、優先度「低」・1 コアで動きます（`CORES`・`PRIORITY` で変更）。
 
 素材: テクスチャと空は [Poly Haven](https://polyhaven.com/)（CC0）です。
+国道134号を走る車は ["FREE // Honda E (Detailed Interior) 2021"](https://sketchfab.com/3d-models/free-honda-e-detailed-interior-2021-814cf3f8cfd64594b1c4f96e873c3cef) by [Alex Murias](https://sketchfab.com/Xlay3D)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）を元にしています。
+変更点: 外装だけを残し、ロゴを外し、三角形を約 1.4 万個まで減らして量子化しました（`tools/car_convert.mjs` → `scene/models/honda_e.js`）。
