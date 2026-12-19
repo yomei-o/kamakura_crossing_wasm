@@ -199,7 +199,7 @@ function makeMaterials() {
     spring: paint(0x3a3633, { rough: 0.5, metal: 0.6, weather: { rust: 0.5, grime: 0.5 }, name: 'spring' }),
     roofEq: paint(0x8f948f, { rough: 0.55, metal: 0.3, weather: { grime: 0.55, salt: 0.3 }, name: 'roofEquipment' }),
     darkRoof: paint(0x3b3f3c, { rough: 0.7, weather: { grime: 0.5 }, name: 'roofDark' }),
-    panto: paint(0x9da3a3, { rough: 0.35, metal: 0.85, weather: { grime: 0.35 }, name: 'pantograph' }),
+    panto: paint(0x7d8384, { rough: 0.4, metal: 0.8, weather: { grime: 0.35 }, name: 'pantograph' }),
     pantoBlack: paint(0x222322, { rough: 0.45, metal: 0.4, weather: { grime: 0.4 }, name: 'pantoBlack' }),
     insulator: paint(0x8a4b2c, { rough: 0.25, name: 'insulator' }),
     rubber: M.rubber(),
@@ -642,24 +642,26 @@ function buildPantograph(B, mat, px) {
   for (const dz of [-0.42, 0.42]) {
     const bot = [px, yFrame + 0.04, dz], top = [px, yTop - 0.03, dz * 0.9]
     const l = [px - hx, yMid, dz], r = [px + hx, yMid, dz]
-    B.add(mat.panto, strut(bot, l, 0.025)); B.add(mat.panto, strut(bot, r, 0.025))
-    B.add(mat.panto, strut(l, top, 0.018)); B.add(mat.panto, strut(r, top, 0.018))
+    B.add(mat.panto, strut(bot, l, 0.04)); B.add(mat.panto, strut(bot, r, 0.04))
+    B.add(mat.panto, strut(l, top, 0.03)); B.add(mat.panto, strut(r, top, 0.03))
+    // knee joints
+    for (const k of [l, r]) B.add(mat.pantoBlack, new THREE.SphereGeometry(0.055, 10, 8), at(k[0], k[1], k[2]))
     // lower hinge arms down to the base frame
     B.add(mat.panto, strut([px - 0.3, yFrame + 0.03, dz], [px - 0.12, yFrame + 0.18, dz], 0.02))
     B.add(mat.panto, strut([px + 0.3, yFrame + 0.03, dz], [px + 0.12, yFrame + 0.18, dz], 0.02))
   }
-  B.add(mat.panto, strut([px - hx, yMid, -0.42], [px - hx, yMid, 0.42], 0.02))
-  B.add(mat.panto, strut([px + hx, yMid, -0.42], [px + hx, yMid, 0.42], 0.02))
+  B.add(mat.panto, strut([px - hx, yMid, -0.42], [px - hx, yMid, 0.42], 0.03))
+  B.add(mat.panto, strut([px + hx, yMid, -0.42], [px + hx, yMid, 0.42], 0.03))
   B.add(mat.panto, strut([px, yFrame + 0.04, -0.42], [px, yFrame + 0.04, 0.42], 0.03))
-  B.add(mat.panto, strut([px, yTop - 0.03, -0.38], [px, yTop - 0.03, 0.38], 0.02))
+  B.add(mat.panto, strut([px, yTop - 0.03, -0.38], [px, yTop - 0.03, 0.38], 0.03))
   // springs / lowering cylinder
   B.add(mat.pantoBlack, strut([px + 0.55, yFrame + 0.04, 0], [px + 0.25, yFrame + 0.28, 0], 0.035))
   // pan heads: two collector bars across the track with bent horns; the carbon strip top
   // is at the contact wire height.
   for (const dx of [-0.11, 0.11]) {
-    B.add(mat.panto, new THREE.BoxGeometry(0.05, 0.05, 1.0), at(px + dx, yTop, 0))
+    B.add(mat.panto, new THREE.BoxGeometry(0.07, 0.07, 1.1), at(px + dx, yTop, 0))
     B.add(mat.pantoBlack, new THREE.BoxGeometry(0.035, 0.035, 1.0), at(px + dx, yTop + 0.0425 - 0.006 + 0.0, 0))
-    for (const s of [1, -1]) B.add(mat.panto, tubeAlong([[px + dx, yTop, s * 0.5], [px + dx, yTop + 0.01, s * 0.66], [px + dx, yTop - 0.08, s * 0.8], [px + dx, yTop - 0.2, s * 0.84]], 0.016, 10, 6))
+    for (const s of [1, -1]) B.add(mat.panto, tubeAlong([[px + dx, yTop, s * 0.5], [px + dx, yTop + 0.01, s * 0.66], [px + dx, yTop - 0.08, s * 0.8], [px + dx, yTop - 0.2, s * 0.84]], 0.024, 10, 6))
   }
   for (const s of [1, -1]) B.add(mat.panto, strut([px - 0.11, yTop - 0.03, s * 0.3], [px + 0.11, yTop - 0.03, s * 0.3], 0.015))
   // feeder cable from the pantograph to the roof

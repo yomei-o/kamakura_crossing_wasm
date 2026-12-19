@@ -110,6 +110,11 @@ export function buildFoliage(group) {
   // Garden trees above the left wall and behind the right wall.
   for (let z = 8; z < 85; z += 6 + rng() * 7) tree(-ROAD_HALF - PAVE_W - 2.5 - rng() * 1.8, z, leftTop(z), 4.5 + rng() * 3, 0.9 + rng() * 0.4)
   for (let z = 12; z < 85; z += 9 + rng() * 9) tree(ROAD_HALF + PAVE_W + 1.6 + rng() * 1.2, z, slopeHeight(z), 3.8 + rng() * 2.5, 0.8 + rng() * 0.3)
+  // The edge of the wood where the road tops out (the hill backdrop rises behind them).
+  for (let z = 108; z < 150; z += 5 + rng() * 4) for (let x = -46; x < 46; x += 4.5 + rng() * 4) {
+    if (Math.abs(x) < 7 && z < 131) continue
+    tree(x + (rng() - 0.5) * 2, z, slopeHeight(Math.min(z, SLOPE.top + 40)) - 0.5 + (z > 131 ? (z - 131) * 0.25 : 0), 7 + rng() * 5, 1.3 + rng() * 0.6)
+  }
   // Pines and shrubs along the railway either side.
   for (let x = -110; x < 110; x += 14 + rng() * 12) if (Math.abs(x) > 16) tree(x, 6.2 + rng() * 2, 0, 5 + rng() * 4, 1.0 + rng() * 0.5)
 

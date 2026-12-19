@@ -691,6 +691,55 @@ function enoshima() {
   return group
 }
 
+// The wooded hill the slope climbs into (Kamakura's hills behind the town): a bumpy canopy
+// surface from just past the top of the road, rising and wrapping round both sides, so the
+// view back up the slope ends in trees instead of the sky.
+function hillBackdrop(group) {
+  let st = 77
+  const rnd = () => ((st = (st * 16807) % 2147483647) - 1) / 2147483646
+  const N = 48, grid = new Float32Array(N * N).map(() => rnd())
+  const vn = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi
+    const g = (i, j) => grid[((j % N + N) % N) * N + ((i % N + N) % N)]
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy)
+    return (g(xi, yi) * (1 - sx) + g(xi + 1, yi) * sx) * (1 - sy) + (g(xi, yi + 1) * (1 - sx) + g(xi + 1, yi + 1) * sx) * sy
+  }
+  const X0 = -320, X1 = 320, Z0 = 112, Z1 = 520, NX = 260, NZ = 120
+  const pos = [], col = [], idx = []
+  for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
+    const x = X0 + (X1 - X0) * i / NX, z = Z0 + (Z1 - Z0) * Math.pow(j / NZ, 1.4)
+    const road = slopeHeight(Math.min(z, SLOPE.top + 40))
+    // Rise toward the edges of the corridor too, so the houses sit in a valley.
+    const side = Math.max(0, Math.abs(x) - 30) * 0.12 * Math.min(1, Math.max(0, (z - 20) / 60))
+    const canopy = 3.2 * vn(x * 0.12, z * 0.12) + 2.0 * vn(x * 0.35 + 9, z * 0.35) + 1.8 * Math.pow(vn(x * 0.55, z * 0.55), 0.6)
+    const up = Math.max(0, z - 125) * 0.22 + 6 * vn(x * 0.01, z * 0.01) + side + canopy + 4
+    // Kept under the road and its houses; it rises past the end of the road and off to the sides.
+    const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
+    const k = Math.max(ss(12, 30, Math.abs(x)), ss(130, 150, z)) * ss(108, 125, z)
+    pos.push(x, road - 1.5 + (up + 1.5) * k, z)
+    const hollow = 0.45 + 0.55 * Math.min(1, (canopy - 1.2) / 4)   // gaps between crowns are dark
+    const kc = 0.55 + 0.45 * vn(x * 0.2 + 3, z * 0.2), lit = 0.7 + 0.3 * vn(x * 0.5, z * 0.5)
+    const hue = vn(x * 0.07 + 20, z * 0.07)
+    const d = 0.42 * kc * lit * hollow
+    col.push((0.05 + 0.05 * hue) * d, (0.1 + 0.03 * hue) * d, 0.035 * d)
+  }
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+    const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1
+    idx.push(a, c, b, b, c, d)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  uvMetres(g, 'xz')
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, color: 0xffffff })
+  m.name = 'forestHill'
+  const mesh = new THREE.Mesh(g, m)
+  mesh.receiveShadow = true; mesh.castShadow = false
+  group.add(mesh)
+}
+
 export function buildTerrain() {
   const group = new THREE.Group()
   group.name = 'terrain'
@@ -700,6 +749,7 @@ export function buildTerrain() {
   roadWear(group)
   roadMarkings(group)
   beachAndDistance(group)
+  hillBackdrop(group)
   buildHouses(group)
   buildFoliage(group)
   group.traverse(o => { if (o.isMesh && o.receiveShadow === false && !o.userData.distant) o.receiveShadow = true })

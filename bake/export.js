@@ -9,7 +9,7 @@
 import * as THREE from 'three'
 import { REST_T } from './scene.js'
 
-export const MAT_FLAGS = { transparent: 1, double: 2, back: 4, vcolor: 8, basic: 16, nodepth: 32, additive: 64, sea: 128, anim: 256, marking: 512, foliage: 1024 }
+export const MAT_FLAGS = { transparent: 1, double: 2, back: 4, vcolor: 8, basic: 16, nodepth: 32, additive: 64, sea: 128, anim: 256, marking: 512, foliage: 1024, wire: 2048 }
 export const MESH_FLAGS = { uv: 1, col: 2, gain: 4, noGI: 8, distant: 16 }
 
 const MAX_TEX = Number(globalThis.process?.env?.MAX_TEX ?? 1024)
@@ -133,7 +133,7 @@ export async function walkScene(scene, animate, sink, progress) {
       (m.side === THREE.BackSide ? F.back : 0) | (m.vertexColors ? F.vcolor : 0) |
       (m.isMeshBasicMaterial ? F.basic : 0) | (m.depthWrite === false ? F.nodepth : 0) |
       (m.blending === THREE.AdditiveBlending ? F.additive : 0) | (m.userData.sea ? F.sea : 0) |
-      (animated ? F.anim : 0) | (m.userData.marking ? F.marking : 0) | (m.userData.foliage ? F.foliage : 0)
+      (animated ? F.anim : 0) | (m.userData.marking ? F.marking : 0) | (m.userData.foliage ? F.foliage : 0) | (m.userData.wire ? F.wire : 0)
     const info = { type: m.type, name: m.name, weather: m.userData.weather ?? null }
     sink.material(f, maps, flags, JSON.stringify(info))
     materials.set(m, nMat)

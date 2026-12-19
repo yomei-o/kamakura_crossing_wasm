@@ -65,6 +65,10 @@ export function paint(color, opts = {}) {
 }
 
 // Common finishes. Each call returns a fresh material so callers may tweak it.
+// Wires and cables: the renderer keeps them at least about a pixel wide (they would break up
+// into dots far away otherwise, like the contact wire over the track).
+const wire = m => { m.userData.wire = true; return m }
+
 export const M = {
   // Galvanised steel poles, guard rails, fence pipes.
   galvanised: () => paint(0xa9adaf, { rough: 0.42, metal: 0.85, weather: { salt: 0.6, rust: 0.25, grime: 0.3 }, name: 'galvanised' }),
@@ -91,8 +95,8 @@ export const M = {
     m.name = 'lamp'
     return m
   },
-  cable: () => paint(0x161616, { rough: 0.6, name: 'cable' }),
-  copper: () => paint(0x6f5a3a, { rough: 0.35, metal: 1.0, weather: { salt: 0.3 }, name: 'copper' }),
+  cable: () => wire(paint(0x161616, { rough: 0.6, name: 'cable' })),
+  copper: () => wire(paint(0x6f5a3a, { rough: 0.35, metal: 1.0, weather: { salt: 0.3 }, name: 'copper' })),
   foliage: (c = 0x3f5a2a) => { const m = paint(c, { rough: 0.8, side: THREE.DoubleSide, name: 'foliage' }); m.userData.foliage = true; return m },
 }
 

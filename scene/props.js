@@ -550,21 +550,13 @@ export function buildProps(world) {
     S.add(m.galv, cylG(0.1, 0.1, 0.04, 14), T(x, h, z))
   }
   {
-    // left: pole with an overhang arm reaching over the slope road's mouth, head faces uphill
+    // Nothing hangs over the mouth of the slope (the reference's view to the sea is open): the
+    // corner poles only carry the heads for Route 134 traffic, side-on to the walker.
     const xl = -6.7, zl = -4.75
     signalPole(xl, zl, 6.2)
-    S.add(m.galv, pipe(V(xl, 5.7, zl), V(xl + 3.0, 5.7, zl), 0.065, 10))
-    S.add(m.galv, pipe(V(xl, 6.15, zl), V(xl + 1.8, 5.72, zl), 0.02, 6))
-    signalHead(T(xl + 2.4, 5.35, zl + 0.05), 0)
     signalHead(T(xl - 0.2, 4.7, zl, 0, -PI / 2, 0), 2)
-    // right: shorter arm with the head, the intersection-name plate and a ped signal
     const xr = 5.7, zr = -4.75
     signalPole(xr, zr, 6.0)
-    S.add(m.galv, pipe(V(xr - 1.4, 5.5, zr), V(xr + 2.1, 5.5, zr), 0.06, 10))
-    signalHead(T(xr - 0.85, 5.15, zr + 0.05), 0)
-    S.add(m.galv, boxG(1.44, 0.39, 0.03), T(xr + 1.3, 5.25, zr - 0.01))
-    S.add(signs.isect, new THREE.PlaneGeometry(1.4, 0.35), T(xr + 1.3, 5.25, zr + 0.007))
-    pedSignal(T(xr, 2.75, zr + 0.2), true)
     signalHead(T(xr + 0.2, 4.6, zr, 0, PI / 2, 0), 2)
     // seaside pole by the R134 zebra: ped signal facing the land side and a head for 134
     const xs = 9.0, zs = -17.75

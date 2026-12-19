@@ -405,7 +405,9 @@ void rasterTri(DrawCtx& c,const SV& v0,const SV& v1,const SV& v2) {
             Vec3 Vv=normalize(c.cam-Vec3(a[A_WX]*w,a[A_WY]*w,a[A_WZ]*w));
             float NdV=dot(N,Vv);
             if(NdV<0&&c.blend){N=N*-1;NdV=-NdV;}
-            if(NdV>0){
+            // Rough surfaces already carry an ambient specular term in their vertex light.
+            float rw=std::clamp((.7f-c.rough)*2.f,0.f,1.f);
+            if(NdV>0&&rw>0){
               // Sky reflection: the sharp sky for smooth surfaces, the ambient cube for rough
               // ones; Fresnel toward grazing angles fades with roughness. It counts as
               // indirect light, so the AO pass darkens it in corners and under things.
@@ -414,6 +416,7 @@ void rasterTri(DrawCtx& c,const SV& v0,const SV& v1,const SV& v2) {
               Vec3 env=rr<.6f?mixv(c.s->sky.at(R),c.s->sky.ambient(R),rr/.6f):c.s->sky.ambient(R);
               if(R.y<0)env=env*std::max(.25f,1+R.y*3);   // below the horizon: the ground, darker
               float fw=std::pow(1-NdV,5.f)*(1-rr)*(1-rr);
+              env=env*rw;
               float er=env.x*(c.f0.x+(1-c.f0.x)*fw),eg=env.y*(c.f0.y+(1-c.f0.y)*fw),eb=env.z*(c.f0.z+(1-c.f0.z)*fw);
               cr+=er;cg+=eg;cb+=eb;ar+=er;ag+=eg;ab+=eb;
             }
@@ -748,9 +751,15 @@ void drawBand(const View& V,Frame& f,int y0,int y1,DrawStats& st,long long* coun
       int expect=0;
       if(stt.load(std::memory_order_acquire)!=2){
         if(stt.compare_exchange_strong(expect,1)){
+          // Wires: push the tube surface out along its normal by half a pixel at that depth,
+          // so a thin cable stays a continuous ~1px line instead of breaking into dots.
+          bool wire=(m.flags&M_WIRE)!=0;
+          float halfPx=1.f/(V.fy*H);
           for(size_t i=0;i<nv;i++){
             CV& o=cv[i];
-            toCam(worldOf(it.mv,cl.v[i]),o);
+            Vec3 wp=worldOf(it.mv,cl.v[i]);
+            toCam(wp,o);
+            if(wire&&o.w>nearZ){toCam(wp+octDecode(cl.v[i].nrm)*(o.w*halfPx*1.1f),o);}
             if(o.w>nearZ){o.q=1/o.w;o.sx=(o.x*o.q*.5f+.5f)*W+V.jx;o.sy=(.5f-o.y*o.q*.5f)*H+V.jy;}
           }
           counters[3]+=nv;
