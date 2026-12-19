@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   ROAD_HALF, PAVE_W, CROSSING, R134, SEAWALL_Z, BEACH, SEA_LEVEL, GAUGE, SLOPE,
-  ENOSHIMA, slopeHeight,
+  ENOSHIMA, slopeHeight, WALL_BATTER, leftWallTop,
 } from './world.js'
 import { M, paint, surface, uvMetres, canvasTexture } from './materials.js'
 import { buildHouses } from './buildings.js'
@@ -63,6 +63,97 @@ function slopeWall(x0, x1, z0, z1, h0, h1, segZ = 24, base = -0.6) {
   merged.computeVertexNormals()
   // Flip check: ensure outward normals by orienting box faces with x0<x1, z0<z1.
   return uvMetres(merged, 'box')
+}
+
+// 間知石積み: a battered face of diamond-laid stones, each a low pyramid with its own normals
+// and tint, set into a dark mortar bed. xFace is the foot of the face on the road side (+X);
+// the face recedes toward -X by `batter` per metre of height. Pattern courses are level.
+function kenchiWall(xFace, z0, z1, top, batter, seed = 7) {
+  let st = seed
+  const rnd = () => ((st = (st * 16807) % 2147483647) - 1) / 2147483646
+  const D = 0.46, gap = 0.011, CAP = 0.16
+  const n = new THREE.Vector3(1, batter, 0).normalize()
+  const ground = z => slopeHeight(z) - 0.08
+  const at = (z, y, o) => {
+    const h = Math.max(0, y - ground(z))
+    return [xFace - batter * h + n.x * o, y + n.y * o, z]
+  }
+  const pos = [], col = []
+  const tri = (a, b, c, k) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) col.push(...k) }
+  const yMin = ground(z0), yMax = top(z1) + 0.3
+  for (let j = Math.floor(yMin / (D / 2)) - 1; j * D / 2 < yMax; j++) {
+    const wc = j * D / 2
+    for (let i = Math.floor(z0 / D) - 1; i * D < z1 + D; i++) {
+      const uc = i * D + (j & 1 ? D / 2 : 0)
+      if (uc < z0 - D / 2 || uc > z1 + D / 2) continue
+      const g0 = ground(uc), t0 = top(uc)
+      if (wc < g0 - D / 2 || wc > t0 + D / 2) continue
+      // Corners (z, y), inset for the joint and clamped to the wall.
+      const s = 1 - 2 * gap / D, jz = (rnd() - 0.5) * 0.03, jy = (rnd() - 0.5) * 0.03
+      const cs = [[uc - D / 2 * s, wc], [uc, wc - D / 2 * s], [uc + D / 2 * s, wc], [uc, wc + D / 2 * s]]
+        .map(([z, y]) => {
+          const zz = Math.min(z1, Math.max(z0, z))
+          return [zz, Math.min(top(zz) - CAP - 0.01, Math.max(ground(zz) + 0.06, y))]
+        })
+      const area = Math.abs((cs[2][0] - cs[0][0]) * (cs[3][1] - cs[1][1]))
+      if (area < 0.004) continue
+      const cz = (cs[0][0] + cs[2][0]) / 2 + jz, cy = (cs[1][1] + cs[3][1]) / 2 + jy
+      const hgt = 0.04 + rnd() * 0.05, rim = 0.015 + rnd() * 0.012
+      // Tint: grey-brown granite, darker and greener (moss, damp) toward the foot.
+      const base = 0.62 + rnd() * 0.32, warm = (rnd() - 0.5) * 0.08
+      const low = Math.exp(-(cy - ground(cz)) / 0.7) * (0.4 + rnd() * 0.6)
+      const k = [base * (1 + warm) * (1 - 0.45 * low), base * (1 - 0.3 * low), base * (1 - warm) * (1 - 0.55 * low)]
+      const outer = cs.map(([z, y]) => at(z, y, 0)), inner = cs.map(([z, y]) => at(z, y, rim))
+      const apex = at(cz, cy, hgt)
+      // Rough split face: a raised point mid-way along each edge as well as the crown.
+      const mids = [0, 1, 2, 3].map(e => {
+        const [za, ya] = cs[e], [zb, yb] = cs[(e + 1) % 4], t = 0.35 + rnd() * 0.3
+        return at(za + (zb - za) * t, ya + (yb - ya) * t, rim + hgt * (0.25 + rnd() * 0.45))
+      })
+      for (let e = 0; e < 4; e++) {
+        const a = e, b = (e + 1) % 4
+        // Face toward +n: corners run z-, y-, z+, y+ (clockwise seen from the road), so wind a,apex,b.
+        tri(inner[a], apex, mids[e], k); tri(mids[e], apex, inner[b], k)
+        // Rim from the bed to the stone face.
+        tri(outer[a], inner[a], inner[b], k.map(v => v * 0.8)); tri(outer[a], inner[b], outer[b], k.map(v => v * 0.8))
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  uvMetres(g, 'zy')
+  // Mortar bed: the battered face itself, a little behind the stones.
+  const bp = [], bi = [], seg = Math.ceil((z1 - z0) / 0.5)
+  for (let i = 0; i <= seg; i++) {
+    const z = z0 + (z1 - z0) * i / seg
+    bp.push(...at(z, ground(z), -0.005), ...at(z, top(z), -0.005))
+  }
+  for (let i = 0; i < seg; i++) { const a = i * 2; bi.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
+  const bed = new THREE.BufferGeometry()
+  bed.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3))
+  bed.setIndex(bi)
+  bed.computeVertexNormals()
+  uvMetres(bed, 'zy')
+  // Cap: a concrete band along the top, standing a little proud of the face.
+  const cp = [], ci = [], back = xFace - 1.3
+  for (let i = 0; i <= seg; i++) {
+    const z = z0 + (z1 - z0) * i / seg, yt = top(z), yb = yt - CAP
+    const xf = at(z, yb, 0.07)[0]
+    cp.push(xf, yb, z, xf, yt, z, back, yt, z)
+  }
+  for (let i = 0; i < seg; i++) {
+    const a = i * 3, b = a + 3
+    ci.push(a, a + 1, b, a + 1, b + 1, b)           // front
+    ci.push(a + 1, a + 2, b + 1, a + 2, b + 2, b + 1) // top
+  }
+  const capG = new THREE.BufferGeometry()
+  capG.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3))
+  capG.setIndex(ci)
+  const capN = capG.toNonIndexed(); capN.computeVertexNormals()
+  uvMetres(capN, 'box')
+  return { stones: g, bed, cap: capN }
 }
 
 function box(w, h, d, x, y, z, mat, ry = 0) {
@@ -317,15 +408,23 @@ function slopeRoad(group) {
   }
 
   // Left (east, -X): tall stone retaining wall (間知石積み) rising with the hill, railing on top.
-  const stone = M.stoneWall()
+  // The battered stone face is real geometry; a plain slab behind it fills the wall body.
   const wallX0 = -ROAD_HALF - PAVE_W - 1.2, wallX1 = -ROAD_HALF - PAVE_W
-  const wall = new THREE.Mesh(slopeWall(wallX0, wallX1, 4.0, SLOPE.top + 30, 2.6, 4.2, 60), stone)
-  wall.castShadow = wall.receiveShadow = true
-  wall.name = 'retainingWall'
-  group.add(wall)
+  const kw = kenchiWall(wallX1, 4.0, SLOPE.top + 30, leftWallTop, WALL_BATTER)
+  const stoneMat = surface('rock_wall_02', { tile: 1.1, color: 0xb3aca0, name: 'kenchiStone' })
+  stoneMat.vertexColors = true
+  const stones = new THREE.Mesh(kw.stones, stoneMat)
+  stones.castShadow = stones.receiveShadow = true
+  stones.name = 'retainingWall'
+  group.add(stones)
+  const bed = new THREE.Mesh(kw.bed, surface('concrete_wall_008', { tile: 2, color: 0x625c53, name: 'kenchiMortar' }))
+  bed.castShadow = bed.receiveShadow = true
+  group.add(bed)
+  const body = new THREE.Mesh(slopeWall(wallX0, wallX1 - WALL_BATTER * 4.4, 4.0, SLOPE.top + 30, 2.6, 4.2, 60), M.stoneWall())
+  body.castShadow = body.receiveShadow = true
+  group.add(body)
   // Ground behind the wall (garden level) and a concrete cap on the wall.
-  const capMat = M.concrete()
-  const cap = new THREE.Mesh(slopeWall(wallX0 - 0.05, wallX1 + 0.05, 4.0, SLOPE.top + 30, 2.6, 4.2, 60, 2.45), capMat)
+  const cap = new THREE.Mesh(kw.cap, M.concrete())
   cap.castShadow = cap.receiveShadow = true
   group.add(cap)
   const grass = M.foliage(0x4a5a2c); grass.side = THREE.FrontSide

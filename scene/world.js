@@ -28,6 +28,10 @@ export const SEAWALL_Z = -19.6
 export const BEACH = { z0: -42, z1: -21, y: -3.6 }
 export const CATENARY_HEIGHT = 5.0   // contact wire above rail top
 export const SLOPE = { foot: 4, top: 90, grade: 0.14 }
+// Left retaining wall (間知石積み): its face at the road leans back WALL_BATTER m per metre of
+// height; the top is LEFT_WALL_TOP(z) above the road.
+export const WALL_BATTER = 0.15
+export const leftWallTop = z => slopeHeight(z) + 2.6 + 1.6 * (z - 4) / 116
 
 // Low western sun over Sagami Bay, slightly left of Enoshima.
 export const SUN_DIR = new THREE.Vector3(0.24, 0.105, -0.95).normalize()

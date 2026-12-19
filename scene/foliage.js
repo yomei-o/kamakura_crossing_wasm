@@ -6,7 +6,7 @@
 
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { ROAD_HALF, PAVE_W, CROSSING, SLOPE, slopeHeight } from './world.js'
+import { ROAD_HALF, PAVE_W, CROSSING, SLOPE, slopeHeight, WALL_BATTER } from './world.js'
 import { canvasTexture, M } from './materials.js'
 
 function leafTexture(kind) {
@@ -118,7 +118,7 @@ export function buildFoliage(group) {
   // Ivy and scrub spilling over the top of the stone wall, with a few strands hanging down.
   for (let z = 4.2; z < 85; z += 0.6) {
     put(leafK(), -ROAD_HALF - PAVE_W - 0.75 - rng() * 0.6, leftTop(z) + 0.35 + rng() * 0.5, z, 0.65 + rng() * 0.5)
-    if (rng() < 0.3) put(leafK(), -ROAD_HALF - PAVE_W - 0.05, leftTop(z) - 0.4 - rng() * 1.1, z, 0.35 + rng() * 0.3, 1.8)
+    if (rng() < 0.3) { const y = leftTop(z) - 0.4 - rng() * 1.1; put(leafK(), -ROAD_HALF - PAVE_W - 0.05 - WALL_BATTER * (y - slopeHeight(z)), y, z, 0.35 + rng() * 0.3, 1.8) }
   }
   // Weeds along the railway margins and at the foot of walls.
   for (let x = -120; x < 120; x += 0.45 + rng() * 0.9) {
