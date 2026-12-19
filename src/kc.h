@@ -70,6 +70,9 @@ struct Material {
   uint32_t flags=0;
   std::string info,name;
   float emScale=1;     // M_ANIM: emissive intensity, set every frame by the page
+  // Weathering (scene/materials.js userData.weather), 0..1 each; applied per pixel in world space.
+  float rust=0,salt=0,grime=0,moss=0,streaks=0,wear=0;
+  bool weathered() const { return rust+salt+grime+moss+streaks+wear>0; }
   bool cutout() const { return alphaTest>0; }
   bool blend() const { return (flags&M_TRANSPARENT)!=0; }
 };

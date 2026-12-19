@@ -164,6 +164,20 @@ int addMaterial(Scene& s,const float f[10],const int maps[3],uint32_t flags,cons
   m.flags=flags;
   m.info=info;
   m.name=jsonString(info,"name");
+  {
+    // "weather":{"rust":0.25,...}
+    size_t w=info.find("\"weather\":{");
+    if(w!=std::string::npos){
+      size_t e=info.find('}',w);
+      std::string ws=info.substr(w,e-w);
+      auto num=[&](const char* key)->float{
+        std::string k=std::string("\"")+key+"\":";
+        size_t a=ws.find(k);
+        return a==std::string::npos?0.f:(float)atof(ws.c_str()+a+k.size());
+      };
+      m.rust=num("rust");m.salt=num("salt");m.grime=num("grime");m.moss=num("moss");m.streaks=num("streaks");m.wear=num("wear");
+    }
+  }
   s.materials.push_back(m);
   return (int)s.materials.size()-1;
 }

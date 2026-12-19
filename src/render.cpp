@@ -34,6 +34,7 @@ void Frame::resize(int W,int H) {
 namespace {
 
 bool g_noshadow=getenv("KC_NOSHADOW")!=nullptr;
+bool g_weather=getenv("KC_NOWEATHER")==nullptr;
 float g_lut[256];
 struct LutInit{LutInit(){for(int i=0;i<256;i++){float c=i/255.f;g_lut[i]=c<=.04045f?c/12.92f:std::pow((c+.055f)/1.055f,2.4f);}}} g_lutInit;
 float g_lin[256];
@@ -151,6 +152,70 @@ Vec3 seaColor(const Scene& s,float wx,float wz,Vec3 cam,float t){
   return water;
 }
 
+// ---- weathering (the three.js version's world-space patina): grime low down and in patches,
+// moss at the foot of vertical faces, rain streaks down walls, rust blooms, salt bloom, wear.
+inline float hash3(int x,int y,int z){
+  uint32_t h=(uint32_t)x*374761393u+(uint32_t)y*668265263u+(uint32_t)z*2147483647u;
+  h=(h^(h>>13))*1274126177u;h^=h>>16;
+  return (h&0xffffff)/16777216.f;
+}
+inline float vnoise(float x,float y,float z){
+  float fx=std::floor(x),fy=std::floor(y),fz=std::floor(z);
+  int ix=(int)fx,iy=(int)fy,iz=(int)fz;
+  float tx=x-fx,ty=y-fy,tz=z-fz;
+  tx=tx*tx*(3-2*tx);ty=ty*ty*(3-2*ty);tz=tz*tz*(3-2*tz);
+  auto L=[](float a,float b,float t){return a+(b-a)*t;};
+  return L(L(L(hash3(ix,iy,iz),hash3(ix+1,iy,iz),tx),L(hash3(ix,iy+1,iz),hash3(ix+1,iy+1,iz),tx),ty),
+           L(L(hash3(ix,iy,iz+1),hash3(ix+1,iy,iz+1),tx),L(hash3(ix,iy+1,iz+1),hash3(ix+1,iy+1,iz+1),tx),ty),tz);
+}
+inline float fbm2(float x,float y,float z){return vnoise(x,y,z)*.65f+vnoise(x*2.3f+17,y*2.3f,z*2.3f)*.35f;}
+// Ground under a point (scene/world.js groundHeight, without kerbs).
+inline float groundAt(float x,float z){
+  if(z<-20.8f)return -3.6f;
+  if(z<-17&&z>-19.6f)return .15f;
+  float s=z-4;if(s<=0)return 0;if(s<8)return .14f*s*s/16;return .14f*(s-4);
+}
+inline void weather(const Material& m,Vec3 P,Vec3 N,float& r,float& g,float& b){
+  float h=P.y-groundAt(P.x,P.z);
+  float vert=1-std::fabs(N.y);                    // 1 on walls
+  float k=1;                                      // darkening
+  Vec3 tint{r,g,b};
+  if(m.grime>0){
+    float n=fbm2(P.x*.9f,P.y*.9f,P.z*.9f);
+    float low=std::exp(-std::max(h,0.f)/.6f);
+    k*=1-m.grime*(.55f*low+.3f*smoothstep(.4f,.75f,n));
+  }
+  if(m.streaks>0&&vert>.5f){
+    // Along the face: horizontal coordinate in the wall plane.
+    float t=P.x*-N.z+P.z*N.x;
+    float n=vnoise(t*5.f,P.y*.3f,0)*.6f+vnoise(t*16.f,P.y*.7f,3)*.4f;
+    float top=smoothstep(0.f,.8f,h);
+    k*=1-m.streaks*.6f*smoothstep(.45f,.8f,n)*top*vert;
+  }
+  if(m.moss>0){
+    float n=fbm2(P.x*2.1f,P.y*2.1f,P.z*2.1f);
+    float low=std::exp(-std::max(h,0.f)/.45f);
+    float a=m.moss*1.8f*smoothstep(.3f,.65f,n*(.6f+.8f*low))*(.35f+.65f*vert)*std::min(1.f,low*1.6f+.08f);
+    tint=mixv(tint,Vec3(.07f,.09f,.035f)*(.7f+.6f*n),std::min(.85f,a));
+  }
+  if(m.rust>0){
+    float n=fbm2(P.x*3.3f+5,P.y*3.3f,P.z*3.3f);
+    float a=m.rust*smoothstep(.55f,.8f,n);
+    tint=mixv(tint,Vec3(.22f,.085f,.03f),std::min(.8f,a*1.4f));
+  }
+  if(m.salt>0){
+    float n=fbm2(P.x*1.7f+9,P.y*2.6f,P.z*1.7f);
+    float a=m.salt*smoothstep(.5f,.85f,n)*(.4f+.6f*std::max(N.y,0.f)+.3f*vert);
+    tint=mixv(tint,Vec3(.72f,.72f,.68f),std::min(.45f,a*.6f));
+  }
+  if(m.wear>0){
+    float n=fbm2(P.x*.6f,0,P.z*.25f);
+    float a=m.wear*smoothstep(.5f,.8f,n)*std::max(N.y,0.f);
+    tint=tint*(1+.25f*a);
+  }
+  r=tint.x*k;g=tint.y*k;b=tint.z*k;
+}
+
 // Varyings, all divided by w before interpolation.
 enum { A_U,A_V,A_AR,A_AG,A_AB,A_DR,A_DG,A_DB,A_EM,A_LX,A_LY,A_LZ,A_WX,A_WY,A_WZ,A_NX,A_NY,A_NZ,NA };
 
@@ -165,6 +230,7 @@ struct DrawCtx {
   const Texture* etex;
   const Shadow* shadow;
   const Mover* mover;   // null = static
+  const Material* mat;  // weathering, or null
   Vec3 emissive,cam;
   float time;
   bool blend,additive,cutout,depthWrite,basic,useShadow,sea,spec;
@@ -300,6 +366,11 @@ void rasterTri(DrawCtx& c,const SV& v0,const SV& v1,const SV& v2) {
           else if(etex){Sample e=sampleTex(*etex,u,v,lod);er=e.r;eg=e.g;eb=e.b;}
         }
         if(c.cutout&&al<c.alphaTest)continue;
+        if(c.mat&&g_weather){
+          Vec3 P{a[A_WX]*w,a[A_WY]*w,a[A_WZ]*w};
+          Vec3 N=normalize({a[A_NX],a[A_NY],a[A_NZ]});
+          weather(*c.mat,P,N,r,g,b);
+        }
         if(c.basic){cr=r*a[A_AR]*w;cg=g*a[A_AG]*w;cb=b*a[A_AB]*w;}
         else{
           float sh=c.useShadow&&!g_noshadow?shadowAt(*c.shadow,a[A_LX]*w,a[A_LY]*w,a[A_LZ]*w,w*c.shadowPerDepth):1;
@@ -323,7 +394,9 @@ void rasterTri(DrawCtx& c,const SV& v0,const SV& v1,const SV& v2) {
               float D=a2/(3.14159265f*dd*dd);
               float vis=.5f/(NdL*std::sqrt(NdV*NdV*(1-a2)+a2)+NdV*std::sqrt(NdL*NdL*(1-a2)+a2)+1e-5f);
               float fw=std::pow(1-VdH,5.f);
-              float k=D*vis*NdL*sh;
+              // Cap the peak: on smooth glass and paint the sun's highlight is far smaller than a
+              // pixel and would flicker under the TAA jitter (specular aliasing).
+              float k=std::min(D*vis*NdL,6.f)*sh;
               float fr=c.f0.x+(1-c.f0.x)*fw,fg=c.f0.y+(1-c.f0.y)*fw,fb=c.f0.z+(1-c.f0.z)*fw;
               cr+=Lt.sunRadiance.x*k*fr;cg+=Lt.sunRadiance.y*k*fg;cb+=Lt.sunRadiance.z*k*fb;
             }
@@ -601,6 +674,7 @@ void drawBand(const View& V,Frame& f,int y0,int y1,DrawStats& st,long long* coun
     if(c.etex&&!c.tex)c.tex=c.etex;
     c.shadow=&s.shadow;
     c.mover=it.mv;
+    c.mat=m.weathered()&&!(m.flags&(M_SEA|M_BASIC))?&m:nullptr;
     c.emissive=m.emissive*((m.flags&M_ANIM)?m.emScale:1.f);
     c.cam=cam.pos;c.time=V.time;
     c.blend=m.blend();c.additive=(m.flags&M_ADDITIVE)!=0;
@@ -1210,6 +1284,8 @@ void post(const Scene& s,Frame& f,const Post& P,float dt,float time) {
   blur(A,q,std::max(1,bw/160));
   std::vector<float> tmp((size_t)bw*bh*3);
   blur(B,tmp,std::max(2,bw/40));
+  // The shafts are marched with a per-pixel jitter: blur it away instead of showing it.
+  if(P.shafts>0&&f.sunVis>0)blur(shafts,tmp,std::max(1,bw/120));
   for(size_t i=0;i<A.size();i++)A[i]=(A[i]*.6f+B[i]*.4f)*P.bloom+shafts[i];
   // Auto exposure: centre-weighted log average (on the quarter image incl. bloom), with the
   // weight a little below the centre and the sky counted less, so a low sun behind the scene
