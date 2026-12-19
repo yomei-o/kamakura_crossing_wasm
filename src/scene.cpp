@@ -1,5 +1,6 @@
 // Read the KCSN scene, light every vertex once, and cut meshes into clusters.
 #include "kc.h"
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
