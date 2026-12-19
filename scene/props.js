@@ -491,7 +491,13 @@ export function buildProps(world) {
     S.add(m.orange, boxG(0.08, 0.16, 0.12), mul(F, T(0, 2.56, 0.05)))
     const Fm = mul(F, T(0, 2.56, 0.12))
     const th = Math.asin(0.3)
-    S.add(m.mirror, new THREE.SphereGeometry(1, 36, 6, 0, PI * 2, 0, th).rotateX(PI / 2).translate(0, 0, -Math.cos(th)), Fm)
+    // No reflections in the software renderer: the mirror glows with a painted view instead.
+    const mg = new THREE.SphereGeometry(1, 36, 6, 0, PI * 2, 0, th).rotateX(PI / 2).translate(0, 0, -Math.cos(th))
+    const mp = mg.attributes.position, muv = mg.attributes.uv
+    for (let i = 0; i < mp.count; i++) muv.setXY(i, mp.getX(i) / 0.6 + 0.5, mp.getY(i) / 0.6 + 0.5)
+    const mv = new THREE.MeshStandardMaterial({ color: 0x0b0c0d, emissive: 0xffffff, emissiveMap: tex.mirrorView(), emissiveIntensity: 1.5, roughness: 0.06, metalness: 0 })
+    mv.name = 'mirrorView'
+    S.add(mv, mg, Fm)
     S.add(m.orange, new THREE.TorusGeometry(0.308, 0.024, 8, 40), mul(Fm, T(0, 0, 0.01)))
     S.add(m.orange, cylZ(0.31, 0.06, 32, 0.27), mul(Fm, T(0, 0, -0.03)))
     S.add(m.orange, cylG(0.335, 0.335, 0.1, 24, true, PI / 2 + 0.5, PI - 1.0).rotateX(PI / 2), mul(Fm, T(0, 0, 0.04)))

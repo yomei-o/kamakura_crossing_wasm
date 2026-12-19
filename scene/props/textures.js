@@ -40,7 +40,67 @@ function stripes(kind, pairs, cA = YEL, cB = BLK, seed = 5) {
   return t
 }
 
+// What the convex curve mirror shows: the slope road behind the viewer, the stone wall and
+// the hedge either side, houses and the evening sky. Drawn flat, then bent like a fisheye.
+function mirrorView(w, h) {
+  const src = document.createElement('canvas'); src.width = w; src.height = h
+  const c = src.getContext('2d')
+  const hz = h * 0.47, vx = w * 0.52
+  const sky = c.createLinearGradient(0, 0, 0, hz)
+  sky.addColorStop(0, '#6f93c4'); sky.addColorStop(0.6, '#b9c4cf'); sky.addColorStop(1, '#efd6a6')
+  c.fillStyle = sky; c.fillRect(0, 0, w, hz)
+  const r = rng(11)
+  // Houses and trees up the hill.
+  for (let x = -10; x < w + 10; x += 14 + r() * 18) {
+    const bw = 16 + r() * 26, bh = 14 + r() * 26
+    c.fillStyle = r() < 0.5 ? '#cbbfa8' : r() < 0.5 ? '#9c9a94' : '#e3ddcf'
+    c.fillRect(x, hz - bh, bw, bh)
+    c.fillStyle = '#4b4b4f'
+    c.beginPath(); c.moveTo(x - 3, hz - bh); c.lineTo(x + bw / 2, hz - bh - 8 - r() * 6); c.lineTo(x + bw + 3, hz - bh); c.fill()
+    c.fillStyle = 'rgba(60,70,80,0.55)'
+    for (let k = 0; k < 2; k++) c.fillRect(x + 3 + k * bw / 2, hz - bh + 5, bw / 4, bh / 4)
+  }
+  for (let i = 0; i < 9; i++) {
+    c.fillStyle = `rgb(${40 + r() * 30},${70 + r() * 30},${35 + r() * 20})`
+    c.beginPath(); c.arc(r() * w, hz - 8 - r() * 20, 10 + r() * 16, 0, Math.PI * 2); c.fill()
+  }
+  // Ground: stone wall wedge (left), hedge (right), pavements, road.
+  c.fillStyle = '#5d564c'
+  c.beginPath(); c.moveTo(0, hz - 60); c.lineTo(vx - 18, hz - 4); c.lineTo(vx - 18, hz + 2); c.lineTo(0, h); c.fill()
+  c.strokeStyle = 'rgba(30,26,22,0.6)'; c.lineWidth = 1
+  for (let k = -12; k < 30; k++) {
+    c.beginPath(); c.moveTo(0, hz - 60 + k * 14); c.lineTo(vx - 18, hz - 1); c.stroke()
+  }
+  c.fillStyle = '#3c5a2c'
+  c.beginPath(); c.moveTo(w, hz - 30); c.lineTo(vx + 20, hz - 3); c.lineTo(vx + 20, hz + 2); c.lineTo(w, h * 0.8); c.fill()
+  c.fillStyle = '#8f8a82'
+  c.beginPath(); c.moveTo(0, h); c.lineTo(vx - 18, hz + 2); c.lineTo(vx + 20, hz + 2); c.lineTo(w, h * 0.8); c.lineTo(w, h); c.fill()
+  c.fillStyle = '#4e4d4c'
+  c.beginPath(); c.moveTo(w * 0.08, h); c.lineTo(vx - 10, hz + 2); c.lineTo(vx + 12, hz + 2); c.lineTo(w * 0.98, h); c.fill()
+  c.strokeStyle = '#d9d6cf'; c.lineWidth = 2
+  for (const [a, b] of [[w * 0.12, vx - 9], [w * 0.94, vx + 11]]) { c.beginPath(); c.moveTo(a, h); c.lineTo(b, hz + 2); c.stroke() }
+  // Poles.
+  c.fillStyle = '#56524c'
+  for (const [x, t] of [[w * 0.2, 0.9], [w * 0.83, 0.75], [w * 0.64, 0.5]]) c.fillRect(x, hz - 90 * t, 3 * t + 1, 100 * t)
+  // Bend: a fisheye toward the rim, darker and bluer at the edge like mirror glass.
+  const a = c.getImageData(0, 0, w, h).data
+  const out = document.createElement('canvas'); out.width = w; out.height = h
+  const oc = out.getContext('2d'), img = oc.createImageData(w, h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const u = (x + 0.5) / w * 2 - 1, v = (y + 0.5) / h * 2 - 1, rr = Math.hypot(u, v)
+    const k = 0.55 + 0.45 * rr * rr          // the rim shows more of the world
+    const sx = Math.min(w - 1, Math.max(0, Math.round(((u * k + 1) / 2) * w - 0.5)))
+    const sy = Math.min(h - 1, Math.max(0, Math.round(((v * k + 1) / 2) * h - 0.5)))
+    const i = (y * w + x) * 4, j = (sy * w + sx) * 4
+    const dark = 1 - 0.35 * Math.pow(Math.min(1, rr), 3)
+    img.data[i] = a[j] * dark * 0.95; img.data[i + 1] = a[j + 1] * dark * 0.98; img.data[i + 2] = Math.min(255, a[j + 2] * dark * 1.04); img.data[i + 3] = 255
+  }
+  oc.putImageData(img, 0, 0)
+  return out
+}
+
 export const tex = {
+  mirrorView: () => canvasTexture(256, 256, (c, w, h) => c.drawImage(mirrorView(w, h), 0, 0)),
   // tile covers `period` metres when UVs are in metres (see stripe materials in props.js)
   diag: () => stripes('diag', 2),
   band: () => stripes('band', 1),
