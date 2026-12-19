@@ -117,6 +117,16 @@ Vec3 seaColor(const Scene& s,float wx,float wz,Vec3 cam,float t){
     float n1=noise2(px,pz),n2=noise2(px+.37f,pz),n3=noise2(px,pz+.37f);
     sx+=(n2-n1)*.32f*nf;sz+=(n3-n1)*.32f*nf;
   }
+  // Swell steepening toward the beach (waterline near z = -42), rolling in along +Z.
+  float zs=wz+44+std::sin(wx*.05f+t*.3f)*1.5f;
+  float near=smoothstep(-60,-14,zs)*(1-smoothstep(-2,1,zs));
+  const float SW=6.2831853f/9.f;
+  float swPh=zs*SW-t*1.15f+noise2(wx*.08f,wz*.08f)*1.5f;
+  if(near>0){
+    float a=near*.28f*std::cos(swPh);
+    sz+=a;
+    sx+=near*.06f*std::sin(wx*.7f+t*.5f);
+  }
   float far=smoothstep(200,6000,dist);
   sx*=1-far*.45f;sz*=1-far*.45f;
   Vec3 N=normalize({-sx,1,-sz});
@@ -124,30 +134,40 @@ Vec3 seaColor(const Scene& s,float wx,float wz,Vec3 cam,float t){
   float F=.02f+.98f*std::pow(1-NdV,5.f);
   Vec3 R=N*(2*dot(N,V))-V;
   R.y=std::fabs(R.y);
-  Vec3 refl=s.sky.at(R);
+  // The sky right at the horizon is the brightest part; water rarely mirrors it cleanly.
+  Vec3 refl=s.sky.at(R)*(.55f+.45f*smoothstep(.0f,.25f,R.y));
   float rough=.035f+(.16f-.035f)*far+.02f;
   Vec3 H=normalize(V+L.sunDir);
   float NdH=std::max(dot(N,H),0.f),NdL=std::max(dot(N,L.sunDir),0.f);
   float a2=rough*rough*rough*rough;
   float dd=NdH*NdH*(a2-1)+1;
   float D=a2/(3.14159f*dd*dd);
-  float spec=D*F/(4*NdV+1e-3f)*NdL;
+  float spec=std::min(D*F/(4*NdV+1e-3f)*NdL,40.f);
   if(dist<120){
     float glint=noise2(wx*6+t*2,wz*6+t*2)>=.985f?1.f:0.f;
     spec*=1+glint*6*(1-smoothstep(20,120,dist));
   }
   float shore=smoothstep(-90,-42,wz);
-  Vec3 body=mixv({.010f,.050f,.120f},{.05f,.16f,.15f},shore*.8f);
+  Vec3 body=mixv({.006f,.035f,.10f},{.03f,.17f,.19f},shore*.85f);
   float sss=std::pow(std::max(dot(V*-1,L.sunDir)*.5f+.5f,0.f),4.f)*std::max(sx*L.sunDir.x+sz*L.sunDir.z,0.f)*6;
-  body=body+Vec3(.05f,.16f,.13f)*(sss*.5f);
-  Vec3 water=mixv(body*(L.sunRadiance.x*.12f+.35f),refl,F)+L.sunRadiance*spec;
-  float zs=wz+44+std::sin(wx*.05f+t*.3f)*1.5f;
-  if(zs>-14&&zs<2.5f){
+  body=body+Vec3(.05f,.16f,.13f)*(sss*.5f+near*.25f*std::max(0.f,std::sin(swPh)));
+  Vec3 zen=s.sky.at({0,1,0});
+  Vec3 water=mixv(body*(L.sunRadiance*.10f+zen*1.8f),refl,F)+L.sunRadiance*spec;
+  if(zs>-16&&zs<3){
+    // Breaking crests: a bright line at each crest with foam trailing seaward of it, broken up
+    // by noise; then the thin swash sheet running up the sand.
+    float ph=swPh/6.2831853f;ph-=std::floor(ph);       // 0 at the crest
+    float crest=std::exp(-ph*ph*90)+std::exp(-(1-ph)*(1-ph)*90);
+    float trail=std::exp(-(1-ph)*6.f)*.7f;
+    float br=smoothstep(-16,-8,zs);
+    float n=noise2(wx*1.3f+t*.15f,wz*3.1f)*.6f+noise2(wx*4.1f,wz*7.3f+t*.3f)*.4f;
+    float gaps=smoothstep(.3f,.6f,noise2(wx*.12f+zs*.05f,std::floor((swPh-1.5f)/6.2831853f)*3.7f));   // crests break in stretches
+    float foam=br*gaps*std::clamp((crest*1.4f+trail)*smoothstep(.3f,.75f,n+.3f*crest),0.f,1.f);
     float swash=std::sin(zs*.55f-t*.9f)*.5f+.5f;
-    float band=smoothstep(-14,0,zs)*(1-smoothstep(0,2.5f,zs));
-    float foam=band*smoothstep(.55f,.95f,swash*(.7f+.6f*noise2(wx*.9f+t*.2f,wz*2.2f+t*.2f)));
-    Vec3 foamCol=Vec3(.85f,.82f,.78f)*(L.sunRadiance*.12f+s.sky.at({0,1,0})*.8f);
-    water=mixv(water,foamCol,foam*.9f);
+    float sheet=smoothstep(-2,0,zs)*(1-smoothstep(0,2.8f,zs))*smoothstep(.45f,.9f,swash*(.7f+.6f*n));
+    foam=std::max(foam,sheet);
+    Vec3 foamCol=Vec3(.9f,.88f,.84f)*(L.sunRadiance*.14f*std::max(.3f,N.y)+zen*1.6f);
+    water=mixv(water,foamCol,foam*.92f);
   }
   return water;
 }

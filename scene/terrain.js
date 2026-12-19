@@ -537,20 +537,55 @@ function route134(group) {
 
 // ---------------------------------------------------------------------------------------
 function beachAndDistance(group) {
-  // Sand: a wide plane from the sea wall to below the waterline, shaded wet near the sea.
-  const sandTex = canvasTexture(512, 512, (c, w, h) => {
+  // Sand: a wide plane from the sea wall to below the waterline. The texture carries wind
+  // ripples, blotches, pebbles and shell bits; vertex colours darken the wet band at the sea.
+  let st = 41
+  const rnd = () => ((st = (st * 16807) % 2147483647) - 1) / 2147483646
+  const sandTex = canvasTexture(1024, 1024, (c, w, h) => {
     const img = c.createImageData(w, h)
-    for (let i = 0; i < w * h; i++) {
-      const v = 150 + Math.random() * 40
-      img.data[i * 4] = v * 0.86; img.data[i * 4 + 1] = v * 0.78; img.data[i * 4 + 2] = v * 0.64; img.data[i * 4 + 3] = 255
+    // Value noise for blotches, sine ripples bent by it.
+    const N = 64, grid = new Float32Array(N * N).map(() => rnd())
+    const vn = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi
+      const g = (i, j) => grid[((j % N + N) % N) * N + ((i % N + N) % N)]
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy)
+      return (g(xi, yi) * (1 - sx) + g(xi + 1, yi) * sx) * (1 - sy) + (g(xi, yi + 1) * (1 - sx) + g(xi + 1, yi + 1) * sx) * sy
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w * N, v = y / h * N
+      const blot = vn(u * 0.25, v * 0.25) * 0.6 + vn(u, v) * 0.4
+      const rip = Math.sin((y / h) * 2 * Math.PI * 22 + vn(u * 0.35, v * 0.35) * 9 + (x / w) * 2 * Math.PI * 2)
+      const ridge = Math.pow(Math.max(0, rip), 3) * 0.16 - Math.pow(Math.max(0, -rip), 2) * 0.08
+      const grain = (rnd() - 0.5) * 0.22
+      const l = 0.78 + (blot - 0.5) * 0.3 + ridge + grain
+      const i = (y * w + x) * 4
+      img.data[i] = 205 * l; img.data[i + 1] = 184 * l; img.data[i + 2] = 150 * l; img.data[i + 3] = 255
     }
     c.putImageData(img, 0, 0)
+    // Pebbles and shell fragments.
+    for (let k = 0; k < 900; k++) {
+      const x = rnd() * w, y = rnd() * h, r = 0.8 + rnd() * rnd() * 4
+      const g = rnd()
+      c.fillStyle = g < 0.55 ? `rgba(${70 + rnd() * 40},${62 + rnd() * 30},${55 + rnd() * 25},0.9)` : g < 0.85 ? `rgba(235,228,214,0.85)` : `rgba(120,95,70,0.8)`
+      c.beginPath(); c.ellipse(x, y, r, r * (0.5 + rnd() * 0.5), rnd() * 3, 0, Math.PI * 2); c.fill()
+    }
   })
   sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping
-  sandTex.repeat.set(1 / 1.5, 1 / 1.5)
-  const sand = new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.95, color: 0x8a7c68 })
+  sandTex.repeat.set(1 / 4, 1 / 4)
+  const sand = new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.95, color: 0xa89a84, vertexColors: true })
   sand.name = 'sand'
-  const g = patch(-600, 600, -70, -20.5, 0, 60, 20, (x, z) => BEACH.y + Math.max(-1.4, (z + 21) * 0.02) - 0.12 * Math.sin(x * 0.05))
+  const beachY = (x, z) => BEACH.y + Math.max(-1.4, (z + 21) * 0.02) - 0.12 * Math.sin(x * 0.05)
+    + 0.07 * Math.sin(x * 0.31 + z * 0.17) * Math.sin(z * 0.43 - x * 0.11)
+  const g = patch(-600, 600, -70, -20.5, 0, 240, 70, beachY)
+  const pos = g.attributes.position, col = new Float32Array(pos.count * 3)
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i), x = pos.getX(i)
+    const edge = -42 + Math.sin(x * 0.05) * 1.5
+    const wet = Math.min(1, Math.max(0, (edge + 6 - z) / 6))       // 0 dry .. 1 at the waterline
+    const d = 1 - 0.5 * wet * wet
+    col[i * 3] = d * (1 - 0.06 * wet); col[i * 3 + 1] = d * (1 - 0.03 * wet); col[i * 3 + 2] = d
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
   const beach = new THREE.Mesh(g, sand)
   beach.receiveShadow = true
   group.add(beach)
