@@ -184,8 +184,8 @@ function wornPaint(ctx, w, h, seed = 1) {
   let s = seed * 9301 + 49297
   const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280)
   ctx.globalCompositeOperation = 'destination-out'
-  for (let i = 0; i < (w * h) / 90; i++) {
-    const r = rnd() * rnd() * 7 + 0.6
+  for (let i = 0; i < (w * h) / 260; i++) {
+    const r = rnd() * rnd() * 3.5 + 0.5
     ctx.globalAlpha = 0.35 + rnd() * 0.65
     ctx.beginPath(); ctx.arc(rnd() * w, rnd() * h, r, 0, Math.PI * 2); ctx.fill()
   }
@@ -207,6 +207,69 @@ function decal(x, z, w, d, mat, yOff = 0.012, segZ = 8) {
   m.receiveShadow = true
   m.renderOrder = 1
   return m
+}
+
+// Road surface wear over the lower slope: tar-sealed cracks, darker patch repairs, oil stains
+// down the lanes and the manhole in front of the crossing (as in the reference).
+function roadWear(group) {
+  const x0 = -ROAD_HALF, x1 = ROAD_HALF, z0 = 3.6, z1 = 34
+  const W = 512, H = 2048, sx = W / (x1 - x0), sz = H / (z1 - z0)
+  const P = (x, z) => [(x - x0) * sx, (z - z0) * sz]   // canvas row 0 = z0 (sea side)
+  let st = 29
+  const rnd = () => ((st = (st * 16807) % 2147483647) - 1) / 2147483646
+  const t = canvasTexture(W, H, (c) => {
+    c.clearRect(0, 0, W, H)
+    // Patch repairs: newer, darker asphalt with a tar seam round the edge.
+    for (const [px, pz, pw, pd] of [[1.2, 10.5, 1.9, 2.6], [-2.1, 17, 1.4, 1.7], [0.3, 24, 3.2, 1.2], [-0.6, 29.5, 1.6, 2.2]]) {
+      const [a, b] = P(px - pw / 2, pz - pd / 2)
+      c.fillStyle = 'rgba(24,23,22,0.42)'; c.fillRect(a, b, pw * sx, pd * sz)
+      c.strokeStyle = 'rgba(10,10,10,0.8)'; c.lineWidth = 3; c.strokeRect(a, b, pw * sx, pd * sz)
+    }
+    // Oil and tyre stains down the middle of each lane.
+    for (let i = 0; i < 26; i++) {
+      const lane = rnd() < 0.5 ? -1.75 : 1.75
+      const [a, b] = P(lane + (rnd() - 0.5) * 0.8, z0 + 1.5 + rnd() * (z1 - z0 - 2))
+      const r = (0.15 + rnd() * 0.4) * sx
+      const g = c.createRadialGradient(a, b, 0, a, b, r)
+      g.addColorStop(0, `rgba(12,12,12,${0.15 + rnd() * 0.25})`); g.addColorStop(1, 'rgba(12,12,12,0)')
+      c.fillStyle = g; c.save(); c.translate(a, b); c.scale(1, 1.8 + rnd() * 2); c.translate(-a, -b)
+      c.beginPath(); c.arc(a, b, r, 0, Math.PI * 2); c.fill(); c.restore()
+    }
+    // Tar crack sealing: wandering lines, mostly along the road, a few across.
+    c.lineCap = 'round'; c.lineJoin = 'round'
+    for (let i = 0; i < 22; i++) {
+      const along = rnd() < 0.7
+      let x = x0 + 0.3 + rnd() * (x1 - x0 - 0.6), z = z0 + 0.5 + rnd() * (z1 - z0 - 1)
+      let dir = along ? (rnd() < 0.5 ? 0 : Math.PI) : Math.PI / 2 * (rnd() < 0.5 ? 1 : -1)
+      const len = 1.5 + rnd() * (along ? 7 : 3)
+      c.strokeStyle = `rgba(8,8,8,${0.7 + rnd() * 0.25})`; c.lineWidth = 2.5 + rnd() * 4
+      c.beginPath(); c.moveTo(...P(x, z))
+      for (let d = 0; d < len; d += 0.12) {
+        dir += (rnd() - 0.5) * 0.5
+        x += Math.sin(dir) * 0.12; z += Math.cos(dir) * 0.12
+        if (x < x0 + 0.1 || x > x1 - 0.1) break
+        c.lineTo(...P(x, z))
+      }
+      c.stroke()
+    }
+    // Manhole: cast iron with a ring pattern and a rusty rim.
+    {
+      const [a, b] = P(0.9, 10.2), rx = 0.32 * sx, rz = 0.32 * sz
+      c.save(); c.translate(a, b); c.scale(1, rz / rx)
+      c.fillStyle = 'rgba(70,52,38,0.95)'; c.beginPath(); c.arc(0, 0, rx * 1.12, 0, Math.PI * 2); c.fill()
+      c.fillStyle = 'rgba(40,38,36,1)'; c.beginPath(); c.arc(0, 0, rx, 0, Math.PI * 2); c.fill()
+      c.strokeStyle = 'rgba(95,90,82,0.9)'; c.lineWidth = 2
+      for (let k = 1; k <= 4; k++) { c.beginPath(); c.arc(0, 0, rx * k / 4.6, 0, Math.PI * 2); c.stroke() }
+      for (let k = 0; k < 16; k++) {
+        const an = k / 16 * Math.PI * 2
+        c.beginPath(); c.moveTo(Math.cos(an) * rx * 0.22, Math.sin(an) * rx * 0.22); c.lineTo(Math.cos(an) * rx * 0.9, Math.sin(an) * rx * 0.9); c.stroke()
+      }
+      c.restore()
+    }
+  }, true)
+  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  m.name = 'roadWear'
+  group.add(decal(0, (z0 + z1) / 2, x1 - x0, z1 - z0, m, 0.006, 60))
 }
 
 function roadMarkings(group) {
@@ -599,6 +662,7 @@ export function buildTerrain() {
   railway(group)
   slopeRoad(group)
   route134(group)
+  roadWear(group)
   roadMarkings(group)
   beachAndDistance(group)
   buildHouses(group)
