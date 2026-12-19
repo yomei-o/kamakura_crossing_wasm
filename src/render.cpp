@@ -1211,7 +1211,9 @@ void post(const Scene& s,Frame& f,const Post& P,float dt,float time) {
   std::vector<float> tmp((size_t)bw*bh*3);
   blur(B,tmp,std::max(2,bw/40));
   for(size_t i=0;i<A.size();i++)A[i]=(A[i]*.6f+B[i]*.4f)*P.bloom+shafts[i];
-  // Auto exposure: centre-weighted log average (on the quarter image incl. bloom).
+  // Auto exposure: centre-weighted log average (on the quarter image incl. bloom), with the
+  // weight a little below the centre and the sky counted less, so a low sun behind the scene
+  // blows the sky out and keeps the ground readable (like the camera in the reference video).
   if(P.autoExposure){
     double sl=0,sw=0;
     for(int y=0;y<bh;y+=2)for(int x=0;x<bw;x+=2){
@@ -1219,9 +1221,9 @@ void post(const Scene& s,Frame& f,const Post& P,float dt,float time) {
       int fx=std::min(W-1,x*4+2),fy=std::min(H-1,y*4+2);
       const float* c=&f.color[((size_t)fy*W+fx)*3];
       float l=(c[0]+A[i])*.2126f+(c[1]+A[i+1])*.7152f+(c[2]+A[i+2])*.0722f;
-      float u=(x+.5f)/bw-.5f,v=(y+.5f)/bh-.5f;
-      float w=std::exp(-(u*u+v*v)*4);
-      sl+=std::log(std::max(std::min(l,60.f),1e-4f))*w;sw+=w;
+      float u=(x+.5f)/bw-.5f,v=(y+.5f)/bh-.62f;
+      float w=std::exp(-(u*u+v*v)*4)*(f.depth[(size_t)fy*W+fx]>0?1.f:.35f);
+      sl+=std::log(std::max(std::min(l,12.f),1e-4f))*w;sw+=w;
     }
     float target=std::clamp((float)(std::log(.18)-sl/sw)+P.bias,std::log(.04f),std::log(4.f));
     if(!f.evValid){f.ev=target;f.evValid=true;}

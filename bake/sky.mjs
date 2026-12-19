@@ -3,6 +3,9 @@
 // rotated and tilted so its sun sits on SUN_DIR, the horizon band is warmed and the sky away
 // from the sun is graded toward blue. Output 1024x512 RGBE, row 0 = zenith, column u:
 //   ray = (cos e cos a, sin e, cos e sin a),  a = (u - 0.5) * 2pi,  e = (0.5 - row/H) * pi
+// 'atmos' (the default): a clear sky from single Rayleigh + Mie scattering for SUN_DIR, scaled to
+// the brightness of kloppenheim_06, with only the clouds of that panorama laid over it (their
+// brightness relative to the sky around them), so the zenith is blue and the horizon warm.
 // File: 'KCSK' u32 w u32 h, then w*h*4 bytes (R,G,B,E; value = (m+.5)/256 * 2^(E-128)).
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import * as T from 'three'
@@ -14,7 +17,9 @@ const SKIES = {
   qwantani_sunrise_puresky: { u: 0.6003, elev: 2.20 },
   kloppenheim_06_puresky: { u: 0.6130, elev: 4.66 },
 }
-const name = process.argv[2] ?? 'kloppenheim_06_puresky'
+const arg = process.argv[2] ?? 'atmos'
+const ATMOS = arg === 'atmos'
+const name = ATMOS ? 'kloppenheim_06_puresky' : arg
 const out = resolve(here, process.argv[3] ?? '../docs/sky.bin')
 const SUN = new T.Vector3(0.24, 0.105, -0.95).normalize()   // scene/world.js SUN_DIR
 const PU = SKIES[name].u, PE = SKIES[name].elev * Math.PI / 180
@@ -56,6 +61,136 @@ function skyRadiance(x, y, z) {
   c = c.map((v, k) => v * (1 + ([0.62, 0.82, 1.32][k] - 1) * g))
   return c
 }
+// ---- single-scattering atmosphere (Nishita), radiance for a unit sun irradiance
+const RE = 6360e3, RA = 6420e3, HR = 8000, HM = 1200
+const BR = [5.8e-6, 13.5e-6, 33.1e-6], BM = +(process.env.SKY_BM ?? 9e-6), MG = +(process.env.SKY_G ?? 0.7)
+const BO = [0.65e-6, 1.881e-6, 0.085e-6]   // ozone absorption (keeps the zenith blue at a low sun)
+const ozone = h => Math.max(0, 1 - Math.abs(h - 25000) / 15000)
+function rayExit(oy, dx, dy, dz) {   // from (0, RE+oy, 0) along d to the top of the atmosphere
+  const py = RE + oy, b = py * dy, c = py * py - RA * RA
+  return -b + Math.sqrt(b * b - c)
+}
+function atmos(x, y, z) {
+  const l = Math.hypot(x, y, z); x /= l; y /= l; z /= l
+  y = Math.max(y, 0.0)
+  const N = 24, L = 8, oy = 4
+  const len = rayExit(oy, x, y, z), ds = len / N
+  const mu = x * SUN.x + y * SUN.y + z * SUN.z
+  const pr = 3 / (16 * Math.PI) * (1 + mu * mu)
+  const pm = 3 / (8 * Math.PI) * ((1 - MG * MG) * (1 + mu * mu)) / ((2 + MG * MG) * Math.pow(1 + MG * MG - 2 * MG * mu, 1.5))
+  let odR = 0, odM = 0, odO = 0
+  const sum = [0, 0, 0]
+  for (let i = 0; i < N; i++) {
+    const t = (i + 0.5) * ds
+    const px = x * t, py = RE + oy + y * t, pz = z * t
+    const h = Math.hypot(px, py, pz) - RE
+    const hr = Math.exp(-h / HR) * ds, hm = Math.exp(-h / HM) * ds
+    odR += hr; odM += hm; odO += ozone(h) * ds
+    // light path toward the sun
+    const r = Math.hypot(px, py, pz), uy = [px / r, py / r, pz / r]
+    const cosS = uy[0] * SUN.x + uy[1] * SUN.y + uy[2] * SUN.z
+    const b = r * cosS, c = r * r - RA * RA, ls = -b + Math.sqrt(b * b - c), dl = ls / L
+    let lR = 0, lM = 0, lO = 0, blocked = false
+    for (let j = 0; j < L; j++) {
+      const tl = (j + 0.5) * dl
+      const qx = px + SUN.x * tl, qy = py + SUN.y * tl, qz = pz + SUN.z * tl
+      const hl = Math.hypot(qx, qy, qz) - RE
+      if (hl < 0) { blocked = true; break }
+      lR += Math.exp(-hl / HR) * dl; lM += Math.exp(-hl / HM) * dl; lO += ozone(hl) * dl
+    }
+    if (blocked) continue
+    for (let k = 0; k < 3; k++) {
+      const tau = BR[k] * (odR + lR) + BM * 1.1 * (odM + lM) + BO[k] * (odO + lO)
+      sum[k] += Math.exp(-tau) * (hr * BR[k] * pr + hm * BM * pm)
+    }
+  }
+  return sum
+}
+const meanUpper = f => {   // cosine-weighted mean luminance of the upper hemisphere, away from the sun
+  let a = 0, w = 0
+  for (let i = 0; i < 48; i++) for (let j = 0; j < 12; j++) {
+    const e = (j + 0.5) / 12 * Math.PI / 2, az = (i + 0.5) / 48 * 2 * Math.PI
+    const dx = Math.cos(e) * Math.cos(az), dy = Math.sin(e), dz = Math.cos(e) * Math.sin(az)
+    if (Math.hypot(dx - SUN.x, dy - SUN.y, dz - SUN.z) < 0.5) continue
+    const c = f(dx, dy, dz)
+    const ww = Math.sin(e) * Math.cos(e)
+    a += (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) * ww; w += ww
+  }
+  return a / w
+}
+let skyFn = skyRadiance
+if (ATMOS) {
+  // Grade: single scattering piles up at the horizon away from the sun and leaves the zenith
+  // too dark (no multiple scattering), so lower the one and lift the other.
+  const graded = (x, y, z) => {
+    const l = Math.hypot(x, y, z); x /= l; y /= l; z /= l
+    const near = Math.hypot(x - SUN.x, y - SUN.y, z - SUN.z)
+    const k = (1 - 0.6 * sstep(0.25, 1.1, near) * (1 - sstep(0.0, 0.35, y))) * (1 + 0.6 * sstep(0.05, 0.9, y))
+    return [k, k, k]
+  }
+  const atmosG = (x, y, z) => { const a = atmos(x, y, z), g = graded(x, y, z); return [a[0] * g[0], a[1] * g[1], a[2] * g[2]] }
+  const scale = meanUpper(skyRadiance) / meanUpper(atmosG) * +(process.env.SKY_GAIN ?? 1)
+  // Cloud detail of the panorama: its brightness over a blurred copy (a 128x64 average).
+  const LW = 128, LH = 64, low = new Float32Array(LW * LH)
+  for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
+    let a = 0
+    for (let k = 0; k < 16; k++) {
+      const az = ((x + ((k & 3) + 0.5) / 4) / LW - 0.5) * 2 * Math.PI, e = (0.5 - (y + ((k >> 2) + 0.5) / 4) / LH) * Math.PI
+      const c = skyRadiance(Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az))
+      a += 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+    low[y * LW + x] = a / 16
+  }
+  const lowAt = (x, y, z) => {
+    const l = Math.hypot(x, y, z), e = Math.asin(y / l), az = Math.atan2(z, x)
+    const fx = (az / (2 * Math.PI) + 0.5) * LW - 0.5, fy = (0.5 - e / Math.PI) * LH - 0.5
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0
+    let s = 0
+    for (let k = 0; k < 4; k++) {
+      const dx = k & 1, dy = k >> 1
+      const xx = (((x0 + dx) % LW) + LW) % LW, yy = Math.min(LH - 1, Math.max(0, y0 + dy))
+      s += low[yy * LW + xx] * (dx ? ax : 1 - ax) * (dy ? ay : 1 - ay)
+    }
+    return s
+  }
+  // The atmosphere is smooth: evaluate it on a grid and interpolate.
+  const AW = 512, AH = 256, grid = new Float32Array(AW * (AH + 1) * 3)
+  for (let y = 0; y <= AH; y++) for (let x = 0; x < AW; x++) {
+    const az = (x / AW - 0.5) * 2 * Math.PI, e = (0.5 - y / AH) * Math.PI
+    const c = atmos(Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az))
+    grid.set(c, (y * AW + x) * 3)
+  }
+  const atmosAt = (x, y, z) => {
+    const l = Math.hypot(x, y, z), e = Math.asin(y / l), az = Math.atan2(z, x)
+    const fx = (az / (2 * Math.PI) + 0.5) * AW, fy = (0.5 - e / Math.PI) * AH
+    const x0 = Math.floor(fx), y0 = Math.min(AH - 1, Math.floor(fy)), ax = fx - x0, ay = fy - y0
+    const c = [0, 0, 0]
+    for (let k = 0; k < 4; k++) {
+      const dx = k & 1, dy = k >> 1, xx = (((x0 + dx) % AW) + AW) % AW, yy = y0 + dy
+      const w = (dx ? ax : 1 - ax) * (dy ? ay : 1 - ay), i = (yy * AW + xx) * 3
+      c[0] += grid[i] * w; c[1] += grid[i + 1] * w; c[2] += grid[i + 2] * w
+    }
+    return c
+  }
+  skyFn = (x, y, z) => {
+    const l = Math.hypot(x, y, z); x /= l; y /= l; z /= l
+    const gk = graded(x, y, z)[0]
+    let c = atmosAt(x, y, z).map(v => v * scale * gk)
+    const p = skyRadiance(x, y, z), lp = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+    // Clouds: brighter-than-surroundings patches of the panorama, faded near the sun (its
+    // disc and glow are in the atmosphere already) and at the horizon.
+    const near = Math.hypot(x - SUN.x, y - SUN.y, z - SUN.z)
+    const fade = sstep(0.02, 0.12, y) * sstep(0.08, 0.35, near)
+    const d = Math.min(1.8, Math.max(0.6, lp / Math.max(1e-6, lowAt(x, y, z))))
+    const cloud = Math.pow(d, 0.85 * fade)
+    // Cloud light: warm toward the sun.
+    const warm = Math.max(0, cloud - 1) * (1 - sstep(0.2, 1.2, near))
+    c = c.map((v, k) => v * cloud * (1 + warm * [0.35, 0.1, -0.15][k]))
+    // Below the horizon: the same dark sea-ish ground as the panorama grade.
+    const below = sstep(0.0, -0.04, y)
+    return c.map((v, k) => v + ([0.05, 0.075, 0.095][k] - v) * below)
+  }
+}
 const W = 1024, H = 512, S = 3
 const o = new Uint8Array(12 + W * H * 4)
 o.set([75, 67, 83, 75]); const dv = new DataView(o.buffer); dv.setUint32(4, W, true); dv.setUint32(8, H, true)
@@ -64,7 +199,7 @@ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
     const a = ((x + (sx + 0.5) / S) / W - 0.5) * 2 * Math.PI
     const e = (0.5 - (y + (sy + 0.5) / S) / H) * Math.PI
-    const c = skyRadiance(Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a))
+    const c = skyFn(Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a))
     r += c[0]; g += c[1]; bl += c[2]
   }
   r /= S * S; g /= S * S; bl /= S * S
@@ -75,4 +210,4 @@ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
 }
 mkdirSync(dirname(out), { recursive: true })
 writeFileSync(out, o)
-console.log(name, pw + 'x' + ph, '->', W + 'x' + H, out)
+console.log(ATMOS ? 'atmos+' + name : name, pw + 'x' + ph, '->', W + 'x' + H, out)
