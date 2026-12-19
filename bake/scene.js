@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import { buildTerrain } from '../scene/terrain.js'
 import { buildProps } from '../scene/props.js'
+import { buildCars } from '../scene/cars.js'
 import { createTrain } from '../scene/train.js'
 import { SEA_LEVEL } from '../scene/world.js'
 
@@ -82,6 +83,8 @@ export async function buildWorld(step = () => {}) {
   await step('terrain')
   const props = buildProps(world)
   await step('props')
+  buildCars(world)
+  await step('cars')
   const train = createTrain(scene)
   await step('train')
   scene.add(seaMesh())
