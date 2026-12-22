@@ -138,20 +138,30 @@ Vec3 seaColor(const Scene& s,float wx,float wz,Vec3 cam,float t){
   float rms=.06f+.16f*smoothstep(8,500,dist);
   float NdVe=std::sqrt(NdV*NdV+rms*rms*.8f);
   float F=.02f+.98f*std::pow(1-NdVe,5.f);
-  F*=1-.35f*smoothstep(.25f,.05f,NdV)*smoothstep(20,300,dist);
+  F*=1-.5f*smoothstep(.25f,.05f,NdV)*smoothstep(20,300,dist);
   Vec3 R=N*(2*dot(N,V))-V;
   R.y=std::fabs(R.y)+rms*1.6f;
   Vec3 refl=s.sky.at(R)*(.8f+.2f*smoothstep(.0f,.25f,R.y));
   float rough=.035f+(.16f-.035f)*far+.02f;
   Vec3 H=normalize(V+L.sunDir);
   float NdH=std::max(dot(N,H),0.f),NdL=std::max(dot(N,L.sunDir),0.f);
-  float a2=rough*rough*rough*rough;
-  float dd=NdH*NdH*(a2-1)+1;
-  float D=a2/(3.14159f*dd*dd);
-  float spec=std::min(D*F/(4*NdV+1e-3f)*NdL,40.f);
+  // The unresolved wave slopes also spread the sun's mirror image into the long glitter path
+  // under a low sun (GGX alpha ~ slope rms), not a thin line.
+  // Beckmann (Gaussian slopes, as measured on the sea) rather than GGX: GGX's long tail made
+  // the whole far sea glitter under a high sun.
+  float alpha=std::max(rough*rough,rms*.6f);
+  float a2=alpha*alpha,c2=std::max(NdH*NdH,1e-4f),tn2=(1-c2)/c2;
+  float D=std::exp(-tn2/a2)/(3.14159f*a2*c2*c2);
+  // Fresnel of the facets that mirror the sun (angle between V and H), not of the mean surface.
+  float VdH=std::max(dot(V,H),0.f),Fs=.02f+.98f*std::pow(1-VdH,5.f);
+  float spec=std::min(D*Fs/(4*NdV+1e-3f)*NdL,40.f);
   if(dist<120){
     float glint=noise2(wx*6+t*2,wz*6+t*2)>=.985f?1.f:0.f;
     spec*=1+glint*6*(1-smoothstep(20,120,dist));
+  }else{
+    // far glitter: sparkling facets along the path, streaked along the crests
+    float n=noise2(wx*.8f+t*.9f,wz*2.6f-t*.6f)*.6f+noise2(wx*2.3f-t*1.3f,wz*5.1f+t)*.4f;
+    spec*=.3f+2.2f*smoothstep(.5f,.9f,n);
   }
   float shore=smoothstep(-90,-42,wz);
   Vec3 body=mixv({.006f,.035f,.10f},{.03f,.17f,.19f},shore*.85f);
