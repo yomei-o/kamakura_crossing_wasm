@@ -111,11 +111,12 @@ function run(M, animate, movers, anim) {
   let scale = Number(params.get('scale') ?? 0) || 0.5
   let lastScale = 0
   const adaptive = !params.get('scale')
-  // Two modes. Speed (default): the resolution steps down to keep a frame
-  // near 30 ms. Resolution (?quality=1, G or the button): draw every device
+  // Two modes. Speed: the resolution steps down to keep a frame
+  // near 30 ms. Resolution (the default; G or the button): draw every device
   // pixel (up to 2x on high-DPI screens) and let the frame rate fall instead.
   const saved = (() => { try { return localStorage.getItem('kc_quality') } catch { return null } })()
-  let quality = params.has('quality') ? params.get('quality') === '1' : saved === '1'
+  // Resolution first unless the viewer chose speed (?quality=0 or the button, remembered).
+  let quality = params.has('quality') ? params.get('quality') !== '0' : saved !== '0'
   const fullRes = () => Math.min(2, window.devicePixelRatio || 1)
   let lastInput = -1e9, moveScale = 0.5
   if (quality) scale = fullRes()
