@@ -191,6 +191,7 @@ struct Post {
   float distortion=.055f,aberration=.00035f,grain=.035f,vignette=.35f;
   float bloom=.22f,shafts=1;
   float sharpen=.6f;   // contrast-adaptive sharpening (0 = off)
+  float saturation=1.3f;   // after the AgX curve (its base look is greyish; a camera's is punchier)
   bool autoExposure=true;
   float bias=0;
 };

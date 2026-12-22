@@ -131,11 +131,17 @@ Vec3 seaColor(const Scene& s,float wx,float wz,Vec3 cam,float t){
   sx*=1-far*.45f;sz*=1-far*.45f;
   Vec3 N=normalize({-sx,1,-sz});
   float NdV=std::max(dot(N,V),1e-3f);
-  float F=.02f+.98f*std::pow(1-NdV,5.f);
+  // Waves too small to resolve at this distance still tilt the surface: their slopes (rms
+  // ~0.1-0.2) average the Fresnel term away from its grazing peak and mirror the sky higher up
+  // (bluer and darker than the horizon), and the wave backs hide part of the glare. This is
+  // why a real sea reads as a deep blue band under a pale horizon instead of a second sky.
+  float rms=.06f+.16f*smoothstep(8,500,dist);
+  float NdVe=std::sqrt(NdV*NdV+rms*rms*.8f);
+  float F=.02f+.98f*std::pow(1-NdVe,5.f);
+  F*=1-.35f*smoothstep(.25f,.05f,NdV)*smoothstep(20,300,dist);
   Vec3 R=N*(2*dot(N,V))-V;
-  R.y=std::fabs(R.y);
-  // The sky right at the horizon is the brightest part; water rarely mirrors it cleanly.
-  Vec3 refl=s.sky.at(R)*(.55f+.45f*smoothstep(.0f,.25f,R.y));
+  R.y=std::fabs(R.y)+rms*1.6f;
+  Vec3 refl=s.sky.at(R)*(.8f+.2f*smoothstep(.0f,.25f,R.y));
   float rough=.035f+(.16f-.035f)*far+.02f;
   Vec3 H=normalize(V+L.sunDir);
   float NdH=std::max(dot(N,H),0.f),NdL=std::max(dot(N,L.sunDir),0.f);
@@ -1216,7 +1222,7 @@ DrawStats render(Scene& s,const Camera& cam,Frame& f,float time) {
 // ---- post (the three.js version's post.js): sun shafts, bloom, auto exposure, then the lens
 // (barrel distortion, chromatic aberration, vignette), the AgX-like curve and grain.
 namespace {
-inline Vec3 agx(Vec3 c){
+inline Vec3 agx(Vec3 c,float sat){
   auto mul=[](const float* M,Vec3 v){return Vec3(M[0]*v.x+M[3]*v.y+M[6]*v.z,M[1]*v.x+M[4]*v.y+M[7]*v.z,M[2]*v.x+M[5]*v.y+M[8]*v.z);};
   static const float inM[9]={0.842479062253094f,0.0423282422610123f,0.0423756549057051f,
                              0.0784335999999992f,0.878468636469772f,0.0784336f,
@@ -1233,7 +1239,7 @@ inline Vec3 agx(Vec3 c){
     x=std::pow(std::max(x,0.f),1.12f);
   }
   float l=v[0]*.2126f+v[1]*.7152f+v[2]*.0722f;
-  Vec3 o{l+(v[0]-l)*1.12f,l+(v[1]-l)*1.12f,l+(v[2]-l)*1.12f};
+  Vec3 o{l+(v[0]-l)*sat,l+(v[1]-l)*sat,l+(v[2]-l)*sat};
   o=mul(outM,o);
   return {std::max(o.x,0.f),std::max(o.y,0.f),std::max(o.z,0.f)};
 }
@@ -1416,7 +1422,7 @@ void post(const Scene& s,Frame& f,const Post& P,float dt,float time) {
       Vec3 c{fetch(u+du,v+dv,0)+fetchB(u,v,0),fetch(u,v,1)+fetchB(u,v,1),fetch(u-du,v-dv,2)+fetchB(u,v,2)};
       c=c*gain;
       c=c*(1+((1-P.vignette)-1)*smoothstep(.15f,.9f,r2*1.6f));
-      c=agx(c);
+      c=agx(c,P.saturation);
       float n=hashf(x+tA,y+tA)+hashf(x*1.37f+tB,y*1.37f+tB)-1;
       float l=c.x*.2126f+c.y*.7152f+c.z*.0722f;
       float g=n*P.grain*(1-l*.6f);

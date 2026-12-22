@@ -134,7 +134,10 @@ if (ATMOS) {
     return [k, k, k]
   }
   const atmosG = (x, y, z) => { const a = atmos(x, y, z), g = graded(x, y, z); return [a[0] * g[0], a[1] * g[1], a[2] * g[2]] }
-  const scale = meanUpper(skyRadiance) / meanUpper(atmosG) * +(process.env.SKY_GAIN ?? 1)
+  // Midday: at full scale the clear sky gave ~40% of the sun's light on a level surface (a real
+  // one gives ~15-25%), which washed the sky out under an exposure set for sunlit ground and
+  // left the shadows flat.
+  const scale = meanUpper(skyRadiance) / meanUpper(atmosG) * +(process.env.SKY_GAIN ?? (DAY ? 0.6 : 1))
   SUN = TARGET   // brightness fixed by the evening sky; now the sky for the wanted sun
   // Cloud detail of the panorama: its brightness over a blurred copy (a 128x64 average).
   const LW = 128, LH = 64, low = new Float32Array(LW * LH)
@@ -193,6 +196,13 @@ if (ATMOS) {
     // Cloud light: warm toward the sun.
     const warm = Math.max(0, cloud - 1) * (1 - sstep(0.2, 1.2, near))
     c = c.map((v, k) => v * cloud * (1 + warm * [0.35, 0.1, -0.15][k]))
+    if (DAY) {
+      // Single scattering reddens the long horizon paths; at midday multiple scattering turns
+      // the horizon over the sea a pale whitish blue instead (no beige band).
+      const hb = 0.85 * Math.exp(-Math.max(y, 0) * 14)
+      const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+      c = c.map((v, k) => v + (lum * [0.86, 0.99, 1.16][k] - v) * hb)
+    }
     // Below the horizon: the same dark sea-ish ground as the panorama grade.
     const below = sstep(0.0, -0.04, y)
     return c.map((v, k) => v + ([0.05, 0.075, 0.095][k] - v) * below)
