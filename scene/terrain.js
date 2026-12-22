@@ -226,6 +226,29 @@ function roadWear(group) {
       c.fillStyle = 'rgba(24,23,22,0.42)'; c.fillRect(a, b, pw * sx, pd * sz)
       c.strokeStyle = 'rgba(10,10,10,0.8)'; c.lineWidth = 3; c.strokeRect(a, b, pw * sx, pd * sz)
     }
+    // Wheel paths: tyres polish and darken two bands per lane, with soft broken edges.
+    for (const lane of [-1.75, 1.75]) for (const off of [-0.78, 0.78]) {
+      for (let z = z0; z < z1; z += 0.25) {
+        const [a, b] = P(lane + off + Math.sin(z * 0.21 + lane) * 0.06, z)
+        const w = (0.42 + rnd() * 0.12) * sx
+        const g = c.createLinearGradient(a - w / 2, 0, a + w / 2, 0)
+        const k = 0.12 + rnd() * 0.06
+        g.addColorStop(0, 'rgba(14,14,14,0)'); g.addColorStop(0.3, `rgba(14,14,14,${k})`)
+        g.addColorStop(0.7, `rgba(14,14,14,${k})`); g.addColorStop(1, 'rgba(14,14,14,0)')
+        c.fillStyle = g; c.fillRect(a - w / 2, b, w, 0.25 * sz + 1)
+      }
+    }
+    // Low undulation of the surface course: broad lighter / darker patches (worn binder vs
+    // fresh fines), only a few percent.
+    for (let i = 0; i < 60; i++) {
+      const [a, b] = P(x0 + rnd() * (x1 - x0), z0 + rnd() * (z1 - z0))
+      const r = (0.6 + rnd() * 1.6) * sx
+      const g = c.createRadialGradient(a, b, 0, a, b, r)
+      const light = rnd() < 0.5
+      g.addColorStop(0, light ? 'rgba(200,196,188,0.06)' : 'rgba(10,10,10,0.07)'); g.addColorStop(1, 'rgba(0,0,0,0)')
+      c.fillStyle = g; c.save(); c.translate(a, b); c.scale(1, 1.5 + rnd()); c.translate(-a, -b)
+      c.beginPath(); c.arc(a, b, r, 0, Math.PI * 2); c.fill(); c.restore()
+    }
     // Oil and tyre stains down the middle of each lane.
     for (let i = 0; i < 26; i++) {
       const lane = rnd() < 0.5 ? -1.75 : 1.75
