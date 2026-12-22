@@ -7,7 +7,7 @@
 // and the page sends each mover's  current * inverse(rest)  matrix every frame. Materials whose
 // emissive intensity changes (warning lamps, LED arrows, head/tail lights) are flagged too.
 import * as THREE from 'three'
-import { REST_T } from './scene.js'
+import { REST_T, POSE_T } from './scene.js'
 
 export const MAT_FLAGS = { transparent: 1, double: 2, back: 4, vcolor: 8, basic: 16, nodepth: 32, additive: 64, sea: 128, anim: 256, marking: 512, foliage: 1024, wire: 2048 }
 export const MESH_FLAGS = { uv: 1, col: 2, gain: 4, noGI: 8, distant: 16 }
@@ -81,7 +81,7 @@ function findAnimated(scene, animate) {
   }
   const times = [REST_T, REST_T + 1.3, REST_T + 31, REST_T + 50, REST_T + 75.6]
   const snaps = times.map(t => { animate(t); return snap() })
-  animate(REST_T)
+  animate(POSE_T)
   const rest = snap()
   const movingMesh = new Set(), movingInst = new Map(), animMats = new Set()
   for (const s of snaps) {
@@ -101,7 +101,7 @@ function findAnimated(scene, animate) {
 export async function walkScene(scene, animate, sink, progress) {
   const textures = new Map(), materials = new Map()
   const { movingMesh, movingInst, animMats } = findAnimated(scene, animate)
-  animate(REST_T)
+  animate(POSE_T)
 
   let nTex = 0, nMat = 0
   function texId(t) {

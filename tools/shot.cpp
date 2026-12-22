@@ -55,10 +55,13 @@ int main(int argc,char** argv) {
   if(getenv("KC_NOPOST")){post.grain=0;post.distortion=0;}
   if(getenv("KC_SHARPEN"))post.sharpen=(float)atof(getenv("KC_SHARPEN"));
   int frames=getenv("KC_FRAMES")?atoi(getenv("KC_FRAMES")):24;
+  float t0s=getenv("KC_TIME")?(float)atof(getenv("KC_TIME")):12.f;
+  if(getenv("KC_EYE"))cam.pos.y=slopeHeight(z)+(float)atof(getenv("KC_EYE"));
+  if(getenv("KC_HFOV")){float h=(float)atof(getenv("KC_HFOV"))*3.14159265f/360;cam.fovY=2*std::atan(std::tan(h)/aspect)*180/3.14159265f;}
   kc::DrawStats st;
   for(int k=0;k<frames;k++){
-    st=kc::render(scene,cam,f,12.f);
-    kc::post(scene,f,post,1/30.f,12.f+k/30.f);
+    st=kc::render(scene,cam,f,t0s);
+    kc::post(scene,f,post,1/30.f,t0s+k/30.f);
   }
   printf("render %.1f ms: %d clusters (%d occluded), %lld vertices, %d triangles, %d set up, %lld px tested, %lld shaded, ev %.2f\n",
     st.ms,st.clusters,st.occluded,st.vertices,st.triangles,st.setup,st.tested,st.pixels,f.ev);

@@ -10,6 +10,8 @@ import { SEA_LEVEL } from '../scene/world.js'
 
 // The pose everything is exported (and lit) in: pass 0 has the train centred on the crossing.
 export const REST_T = 12
+// Node checks only: KC_POSE=<t> exports the scene posed at another time (e.g. no train).
+export const POSE_T = (typeof process !== "undefined" && +process.env?.KC_POSE) || REST_T
 
 // Canvas noise in a few texture painters uses Math.random: make it repeatable so the page and
 // the bake see the same textures.
@@ -98,6 +100,6 @@ export async function buildWorld(step = () => {}) {
     return st
   }
   // Settle the smoothed lamp levels, then pose at REST_T.
-  for (let i = 0; i < 8; i++) animate(REST_T)
+  for (let i = 0; i < 8; i++) animate(POSE_T)
   return { scene, animate }
 }
