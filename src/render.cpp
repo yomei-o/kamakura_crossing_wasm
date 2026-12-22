@@ -609,7 +609,7 @@ void skyAndAir(const View& V,Frame& f,int y0,int y1){
     p.horizon=s.sky.at({v.x,std::max(std::fabs(v.y)*.25f,.012f),v.z});
     float mu=dot(v,L.sunDir);
     float hg=(1-g*g)/(12.566f*std::pow(1+g*g-2*g*mu,1.5f));
-    p.mist=L.sunRadiance*(hg*.16f+.004f)+p.horizon*.3f;
+    p.mist=L.sunRadiance*(hg*.09f+.003f)+p.horizon*.25f;
   }
   const float sunR=.0062f;
   for(int y=y0;y<y1;y++){
@@ -1353,7 +1353,9 @@ void post(const Scene& s,Frame& f,const Post& P,float dt,float time) {
       float w=std::exp(-(u*u+v*v)*4)*(f.depth[(size_t)fy*W+fx]>0?1.f:.35f);
       sl+=std::log(std::max(std::min(l,12.f),1e-4f))*w;sw+=w;
     }
-    float target=std::clamp((float)(std::log(.18)-sl/sw)+P.bias,std::log(.04f),std::log(4.f));
+    // A low sun is exposed for the mood (darker, like a dusk photo), not to mid-grey.
+    float dusk=-.4f*(1-smoothstep(.15f,.4f,s.light.sunDir.y));
+    float target=std::clamp((float)(std::log(.18)-sl/sw)+P.bias+dusk,std::log(.04f),std::log(4.f));
     if(!f.evValid){f.ev=target;f.evValid=true;}
     else f.ev+=(target-f.ev)*(1-std::exp(-dt*1.6f));
   }
