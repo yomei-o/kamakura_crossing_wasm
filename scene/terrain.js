@@ -98,9 +98,10 @@ function kenchiWall(xFace, z0, z1, top, batter, seed = 7) {
       const area = Math.abs((cs[2][0] - cs[0][0]) * (cs[3][1] - cs[1][1]))
       if (area < 0.004) continue
       const cz = (cs[0][0] + cs[2][0]) / 2 + jz, cy = (cs[1][1] + cs[3][1]) / 2 + jy
-      const hgt = 0.04 + rnd() * 0.05, rim = 0.015 + rnd() * 0.012
-      // Tint: grey-brown granite, darker and greener (moss, damp) toward the foot.
-      const base = 0.62 + rnd() * 0.32, warm = (rnd() - 0.5) * 0.08
+      const hgt = 0.02 + rnd() * 0.035, rim = 0.012 + rnd() * 0.01
+      // Tint: weathered grey andesite (as in the photos), a few browner stones, darker and
+      // greener (moss, damp) toward the foot.
+      const base = 0.5 + rnd() * 0.36, warm = (rnd() < 0.15 ? 0.06 : -0.03) + (rnd() - 0.5) * 0.05
       const low = Math.exp(-(cy - ground(cz)) / 0.7) * (0.4 + rnd() * 0.6)
       const k = [base * (1 + warm) * (1 - 0.45 * low), base * (1 - 0.3 * low), base * (1 - warm) * (1 - 0.55 * low)]
       const outer = cs.map(([z, y]) => at(z, y, 0)), inner = cs.map(([z, y]) => at(z, y, rim))
@@ -272,6 +273,31 @@ function roadWear(group) {
   group.add(decal(0, (z0 + z1) / 2, x1 - x0, z1 - z0, m, 0.006, 60))
 }
 
+// Steel grating over the U-shaped gutter down the left kerb of the slope (側溝のグレーチング,
+// as in the photos): 1 m panels of transverse bars over a dark channel, rust in the slots.
+function gutterGrating(group) {
+  const t = canvasTexture(64, 256, (c, w, h) => {
+    c.fillStyle = '#0d0c0b'; c.fillRect(0, 0, w, h)                 // the channel below
+    c.fillStyle = 'rgba(48,38,30,0.6)'; c.fillRect(6, 0, w - 12, h)  // silt and rust in it
+    for (let y = 2; y < h - 4; y += 8.5) {                           // bearing bars, ~3 cm pitch
+      c.fillStyle = '#56544f'; c.fillRect(5, y, w - 10, 3.2)
+      c.fillStyle = 'rgba(105,72,48,0.25)'; c.fillRect(5 + (y * 7) % 30, y, 8 + (y * 3) % 12, 3.2)
+    }
+    c.fillStyle = '#4a4844'; c.fillRect(0, 0, 5, h); c.fillRect(w - 5, 0, 5, h)   // frame
+    c.fillRect(0, 0, w, 3); c.fillRect(0, h - 3, w, 3)                         // panel ends
+    c.fillStyle = '#000'; c.fillRect(0, h - 1, w, 1)
+  }, true)
+  t.wrapT = THREE.RepeatWrapping
+  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
+  m.userData.weather = { grime: 0.6, rust: 0.12 }
+  m.name = 'gutterGrating'
+  const z0 = 8.0, z1 = 46, w = 0.25
+  const d = decal(-ROAD_HALF + 0.01 + w / 2, (z0 + z1) / 2, w, z1 - z0, m, 0.004, 80)
+  const uv = d.geometry.attributes.uv
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * (z1 - z0))
+  group.add(d)
+}
+
 function roadMarkings(group) {
   const white = '#f3f1ea'
   // Stop line + 止まれ for traffic coming down the hill (right lane, x>0 is the down lane:
@@ -329,7 +355,8 @@ function roadMarkings(group) {
   group.add(ar)
   // Edge lines along both kerbs of the slope road, and a dashed centre line further up.
   const edge = markingMaterial((c, w, h) => { c.fillStyle = white; c.fillRect(0, 0, w, h); wornPaint(c, w, h, 23) }, 16, 1024)
-  for (const sx of [-1, 1]) group.add(decal(sx * (ROAD_HALF - 0.22), (8.5 + SLOPE.top) / 2, 0.15, SLOPE.top - 8.5, edge, 0.012, 48))
+  // left: inside the gutter grating
+  for (const sx of [-1, 1]) group.add(decal(sx * (ROAD_HALF - (sx < 0 ? 0.36 : 0.22)), (8.5 + SLOPE.top) / 2, 0.15, SLOPE.top - 8.5, edge, 0.012, 48))
   const dash = markingMaterial((c, w, h) => {
     c.fillStyle = white
     for (let i = 0; i < 10; i++) c.fillRect(0, (i / 10) * h, w, h / 10 * 0.5)
@@ -488,7 +515,7 @@ function slopeRoad(group) {
   // The battered stone face is real geometry; a plain slab behind it fills the wall body.
   const wallX0 = -ROAD_HALF - PAVE_W - 1.2, wallX1 = -ROAD_HALF - PAVE_W
   const kw = kenchiWall(wallX1, 4.0, SLOPE.top + 30, leftWallTop, WALL_BATTER)
-  const stoneMat = surface('rock_wall_02', { tile: 1.1, color: 0xb3aca0, name: 'kenchiStone' })
+  const stoneMat = surface('rock_wall_02', { tile: 1.1, color: 0x9c9a94, weather: { streaks: 0.6, grime: 0.45, moss: 0.35 }, name: 'kenchiStone' })
   stoneMat.vertexColors = true
   const stones = new THREE.Mesh(kw.stones, stoneMat)
   stones.castShadow = stones.receiveShadow = true
@@ -761,6 +788,7 @@ export function buildTerrain() {
   slopeRoad(group)
   route134(group)
   roadWear(group)
+  gutterGrating(group)
   roadMarkings(group)
   beachAndDistance(group)
   hillBackdrop(group)
