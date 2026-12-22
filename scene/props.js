@@ -544,6 +544,19 @@ export function buildProps(world) {
   signPost(9.4, -17.55, 0, 2.9, [{ shape: shapes.rect(0.6, 0.6), mat: signs.pedestrian, y: 2.5, clamp: 0.18 }])
   signPost(5.6, -5.0, PI, 2.9, [{ shape: shapes.rect(0.6, 0.6), mat: signs.pedestrian, y: 2.5, clamp: 0.18 }])
 
+  // Two notice boards on the right-hand pavement just above the crossing (as in the photos):
+  // aluminium frames on twin posts, facing up the hill.
+  {
+    const maps = [faceMat(tex.noticeMap(), 'notice:map', 0.5), faceMat(tex.noticeManners(), 'notice:manners', 0.5)]
+    ;[[3.9, 5.35, -0.1], [4.25, 3.95, 0.05]].forEach(([x, z, ry], i) => {
+      const F = T(x, groundHeight(x, z), z, 0, ry, 0)
+      for (const dx of [-0.24, 0.24]) S.add(m.galv, boxG(0.05, 2.05, 0.05), mul(F, T(dx, 1.02, 0)))
+      S.add(m.steel, boxG(0.6, 0.8, 0.04), mul(F, T(0, 1.55, 0.03)))
+      S.add(maps[i], new THREE.PlaneGeometry(0.54, 0.74), mul(F, T(0, 1.55, 0.052)))
+      S.add(m.steel, boxG(0.64, 0.04, 0.09), mul(F, T(0, 1.97, 0.04)))
+    })
+  }
+
   // ===================================================================================
   // Route 134 signals (horizontal 3-lamp LED heads) and the direction sign.
   function signalHead(F, lit) {

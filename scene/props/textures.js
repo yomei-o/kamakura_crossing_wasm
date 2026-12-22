@@ -223,6 +223,49 @@ export const tex = {
     grit(c, w, h, 37, 1.5)
   }),
 
+  // Notice boards by the crossing (generic): a neighbourhood map and a manners notice with
+  // pictograms, sun-faded, as on the right-hand pavement in the photos.
+  noticeMap: () => canvasTexture(256, 352, (c, w, h) => {
+    c.fillStyle = '#eef0ea'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#2d6a8e'; c.fillRect(0, 0, w, 44)
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 26px ${JP}`; c.fillText('周辺案内図', w / 2, 23)
+    const r = rng(41)
+    c.fillStyle = '#9cc8dc'; c.fillRect(10, 230, w - 20, 112)                     // the sea
+    c.fillStyle = '#e8e2c8'; c.fillRect(10, 214, w - 20, 18)                      // beach
+    c.fillStyle = '#cfe0b8'; c.fillRect(10, 54, w - 20, 160)                      // land
+    c.strokeStyle = '#fafafa'; c.lineWidth = 9
+    c.beginPath(); c.moveTo(10, 205); c.bezierCurveTo(90, 200, 170, 212, w - 10, 196); c.stroke()   // R134
+    c.strokeStyle = '#4b8a4e'; c.lineWidth = 4
+    c.beginPath(); c.moveTo(10, 186); c.bezierCurveTo(90, 182, 170, 192, w - 10, 178); c.stroke()  // railway
+    c.strokeStyle = '#fafafa'; c.lineWidth = 6
+    for (let i = 0; i < 6; i++) { const x = 30 + r() * (w - 60); c.beginPath(); c.moveTo(x, 186); c.lineTo(x + (r() - 0.5) * 60, 56); c.stroke() }
+    for (let i = 0; i < 26; i++) { c.fillStyle = r() < 0.5 ? '#e6d6b6' : '#d8c8c0'; c.fillRect(14 + r() * (w - 40), 60 + r() * 110, 10 + r() * 16, 8 + r() * 12) }
+    c.fillStyle = '#d43a2a'; c.beginPath(); c.arc(w * 0.52, 190, 7, 0, Math.PI * 2); c.fill()
+    c.fillStyle = '#333'; c.font = `bold 12px ${JP}`; c.fillText('現在地', w * 0.52, 172)
+    grit(c, w, h, 43, 1.4)
+    c.fillStyle = 'rgba(255,250,235,0.18)'; c.fillRect(0, 0, w, h)                // faded
+  }),
+  noticeManners: () => canvasTexture(256, 352, (c, w, h) => {
+    c.fillStyle = '#f4f2ea'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#c8322a'; c.fillRect(0, 0, w, 44)
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = `bold 24px ${JP}`; c.fillText('お願い', w / 2, 23)
+    const lines = ['踏切内での撮影は', 'おやめください', '車道に出ないで', 'ください', 'ゴミは持ち帰りましょう']
+    c.fillStyle = '#222'; c.font = `bold 17px ${JP}`
+    lines.forEach((t, i) => c.fillText(t, w / 2 + 22, 66 + i * 26 + (i > 1 ? 8 : 0) + (i > 3 ? 8 : 0)))
+    for (const [y, col] of [[70, '#c8322a'], [124, '#c8322a'], [182, '#2a64b0']]) {   // pictograms
+      c.strokeStyle = col; c.lineWidth = 4; c.beginPath(); c.arc(30, y, 17, 0, Math.PI * 2); c.stroke()
+      c.fillStyle = '#333'; c.fillRect(24, y - 8, 12, 16)
+      if (col !== '#2a64b0') { c.beginPath(); c.moveTo(18, y - 12); c.lineTo(42, y + 12); c.stroke() }
+    }
+    c.fillStyle = '#555'; c.font = `13px ${JP}`
+    for (let i = 0; i < 6; i++) c.fillRect(20, 226 + i * 16, w - 40 - (i % 3) * 30, 5)
+    c.fillStyle = '#2d6a8e'; c.fillRect(0, h - 28, w, 28)
+    grit(c, w, h, 47, 1.6)
+    c.fillStyle = 'rgba(255,250,235,0.15)'; c.fillRect(0, 0, w, h)
+  }),
+
   sosButton: () => canvasTexture(128, 180, (c, w, h) => {
     c.fillStyle = '#eceae2'; c.fillRect(0, 0, w, h)
     c.fillStyle = '#e8b414'; c.fillRect(0, 0, w, h * 0.3)
