@@ -254,12 +254,13 @@ function roadWear(group) {
       c.stroke()
     }
     // Manhole: cast iron with a ring pattern and a rusty rim.
-    {
-      const [a, b] = P(0.9, 10.2), rx = 0.32 * sx, rz = 0.32 * sz
+    // (a second one up the left lane, as in the photos)
+    for (const [mx, mz] of [[0.9, 10.2], [0.3, 14.2]]) {
+      const [a, b] = P(mx, mz), rx = 0.32 * sx, rz = 0.32 * sz
       c.save(); c.translate(a, b); c.scale(1, rz / rx)
       c.fillStyle = 'rgba(70,52,38,0.95)'; c.beginPath(); c.arc(0, 0, rx * 1.12, 0, Math.PI * 2); c.fill()
-      c.fillStyle = 'rgba(40,38,36,1)'; c.beginPath(); c.arc(0, 0, rx, 0, Math.PI * 2); c.fill()
-      c.strokeStyle = 'rgba(95,90,82,0.9)'; c.lineWidth = 2
+      c.fillStyle = 'rgba(28,27,26,1)'; c.beginPath(); c.arc(0, 0, rx, 0, Math.PI * 2); c.fill()
+      c.strokeStyle = 'rgba(120,114,104,0.95)'; c.lineWidth = 2.5
       for (let k = 1; k <= 4; k++) { c.beginPath(); c.arc(0, 0, rx * k / 4.6, 0, Math.PI * 2); c.stroke() }
       for (let k = 0; k < 16; k++) {
         const an = k / 16 * Math.PI * 2
@@ -291,6 +292,18 @@ function gutterGrating(group) {
   const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
   m.userData.weather = { grime: 0.6, rust: 0.12 }
   m.name = 'gutterGrating'
+  // A larger cast catch-basin grate where the gutter takes the water off the hill.
+  const bt = canvasTexture(128, 192, (c, w, h) => {
+    c.fillStyle = '#5a554e'; c.fillRect(0, 0, w, h)
+    c.fillStyle = '#0b0a09'
+    for (let y = 14; y < h - 14; y += 11) c.fillRect(12, y, w - 24, 6)
+    c.fillStyle = 'rgba(110,70,40,0.35)'; c.fillRect(0, 0, 6, h); c.fillRect(w - 6, 0, 6, h)
+    c.strokeStyle = '#3c3935'; c.lineWidth = 3; c.strokeRect(8, 8, w - 16, h - 16)
+  }, true)
+  const bm = new THREE.MeshStandardMaterial({ map: bt, roughness: 0.5, metalness: 0.35, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
+  bm.userData.weather = { grime: 0.7, rust: 0.2 }
+  bm.name = 'catchBasin'
+  group.add(decal(-ROAD_HALF + 0.22, 15.6, 0.42, 1.0, bm, 0.006, 4))
   const z0 = 8.0, z1 = 46, w = 0.25
   const d = decal(-ROAD_HALF + 0.01 + w / 2, (z0 + z1) / 2, w, z1 - z0, m, 0.004, 80)
   const uv = d.geometry.attributes.uv
@@ -356,7 +369,7 @@ function roadMarkings(group) {
   // Edge lines along both kerbs of the slope road, and a dashed centre line further up.
   const edge = markingMaterial((c, w, h) => { c.fillStyle = white; c.fillRect(0, 0, w, h); wornPaint(c, w, h, 23) }, 16, 1024)
   // left: inside the gutter grating
-  for (const sx of [-1, 1]) group.add(decal(sx * (ROAD_HALF - (sx < 0 ? 0.36 : 0.22)), (8.5 + SLOPE.top) / 2, 0.15, SLOPE.top - 8.5, edge, 0.012, 48))
+  for (const sx of [-1, 1]) group.add(decal(sx * (ROAD_HALF - (sx < 0 ? 0.5 : 0.22)), (8.5 + SLOPE.top) / 2, 0.15, SLOPE.top - 8.5, edge, 0.012, 48))
   const dash = markingMaterial((c, w, h) => {
     c.fillStyle = white
     for (let i = 0; i < 10; i++) c.fillRect(0, (i / 10) * h, w, h / 10 * 0.5)
@@ -481,6 +494,10 @@ function railway(group) {
     for (const [x0, x1] of [[-L / 2, CROSSING.x0], [CROSSING.x1, L / 2]]) {
       const m = new THREE.Mesh(patch(x0, x1, z0, z1, -0.36, 1, 1, flat), earth); m.receiveShadow = true
       group.add(m)
+      // the low edge up to the frontage / R134 kerb (the sea showed through the step)
+      const e = new THREE.Mesh(uvMetres(new THREE.BoxGeometry(x1 - x0, 0.42, 0.06), 'box'), M.kerb())
+      e.position.set((x0 + x1) / 2, -0.17, z0 > 0 ? z1 : z0); e.receiveShadow = true
+      group.add(e)
     }
   }
 }
@@ -535,6 +552,22 @@ function slopeRoad(group) {
   const behindL = new THREE.Mesh(patch(-40, wallX0, 4.0, SLOPE.top + 30, 0, 1, 30, (x, z) => slopeHeight(z) + 2.6 + 1.6 * (z - 4) / (SLOPE.top + 26)), surface('rock_wall_02', { tile: 3, color: 0x6c6a52, weather: { moss: 0.6 } }))
   behindL.receiveShadow = true
   group.add(behindL)
+  // The garden level behind the left wall also faces the railway: a stone wall along its
+  // seaward edge (it was open, and the sea showed under the houses seen from Route 134).
+  const railFace = new THREE.Mesh(uvMetres(new THREE.BoxGeometry(wallX0 + 40, 3.3, 0.3), 'box'), M.stoneWall())
+  railFace.position.set((wallX0 - 40) / 2, 2.6 / 2 - 0.35 + 0.05, 4.0 - 0.15)
+  railFace.castShadow = railFace.receiveShadow = true
+  group.add(railFace)
+  // Land beyond the modelled strip, under the rows of houses along the railway.
+  for (const [x0, x1, y] of [[-260, -40, 1.4], [40, 260, 0.05]]) {
+    const g = new THREE.Mesh(patch(x0, x1, 3.6, 40, 0, 1, 1, () => y), surface('concrete_floor_worn_001', { tile: 2, color: 0x8f897d, weather: { grime: 0.5, moss: 0.4 } }))
+    g.receiveShadow = true
+    g.userData.distant = true   // mostly under houses: no per-vertex lighting split
+    group.add(g)
+  }
+  const farFace = new THREE.Mesh(uvMetres(new THREE.BoxGeometry(220, 2.0, 0.3), 'box'), M.stoneWall())
+  farFace.position.set(-150, 0.4, 3.75); farFace.castShadow = farFace.receiveShadow = true; farFace.userData.distant = true
+  group.add(farFace)
   // Right (west, +X): low concrete block garden wall with hedges, houses behind.
   const block = M.concrete()
   const rwx0 = ROAD_HALF + PAVE_W, rwx1 = ROAD_HALF + PAVE_W + 0.2

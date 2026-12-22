@@ -48,6 +48,69 @@ const WALLS = [0xe6e0d2, 0xd8ccb2, 0xc9c8c1, 0x8c725c, 0x9ba4a9, 0xece1c6, 0x6a6
 const ROOFS = [0x2e3134, 0x4a3b31, 0x3b4753, 0x655d55, 0x3a3a38]
 const CURTAINS = [0xd9cfbd, 0xbfc7c9, 0xe0d6c4, 0x9a8f80, 0xc8b8a0]
 
+// Beige stone-tiled facade (as on the building above the wall at the crossing corner): ashlar
+// courses of 0.6 x 0.3 m tiles with slightly varied tone and dark joints, 2 m tile.
+function stoneTileTexture() {
+  let st = 77
+  const rnd = () => ((st = (st * 16807) % 2147483647) - 1) / 2147483646
+  return canvasTexture(512, 512, (c, w, h) => {
+    c.fillStyle = '#6e665b'; c.fillRect(0, 0, w, h)
+    const ch = h / (2 / 0.3), cw = w / (2 / 0.6)
+    for (let y = 0, row = 0; y < h; y += ch, row++) {
+      const off = (row % 2) * cw / 2
+      for (let x = -cw; x < w + cw; x += cw) {
+        const g = 196 + rnd() * 34, warm = rnd() * 14
+        c.fillStyle = `rgb(${g + warm | 0},${g + warm * 0.4 | 0},${g - 22 | 0})`
+        c.fillRect(x + off + 2, y + 2, cw - 4, ch - 4)
+        for (let k = 0; k < 30; k++) {
+          c.fillStyle = `rgba(${rnd() < 0.5 ? '90,80,64' : '255,250,235'},${rnd() * 0.18})`
+          c.fillRect(x + off + 2 + rnd() * (cw - 8), y + 2 + rnd() * (ch - 8), 2 + rnd() * 6, 1 + rnd() * 3)
+        }
+      }
+    }
+  })
+}
+
+// The two-storey stone-faced building on top of the left retaining wall at the crossing
+// corner, with a glass balustrade round its roof terrace (photos of the crossing).
+function cornerBuilding(group, baseY) {
+  const x0 = -13.6, x1 = -7.6, z0 = 5.6, z1 = 12.6, h = 6.4
+  const stoneMap = stoneTileTexture(); stoneMap.wrapS = stoneMap.wrapT = THREE.RepeatWrapping; stoneMap.repeat.set(0.5, 0.5)
+  const stone = new THREE.MeshStandardMaterial({ map: stoneMap, roughness: 0.8 }); stone.name = 'stoneTile'
+  stone.userData.weather = { streaks: 0.7, grime: 0.45, salt: 0.3 }
+  const trim = new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.7 }); trim.name = 'buildingTrim'
+  trim.userData.weather = { streaks: 0.6, grime: 0.4 }
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1d262b, roughness: 0.05, metalness: 0.65 }); glass.name = 'houseGlass'
+  const rail = new THREE.MeshStandardMaterial({ color: 0xc9cbc8, roughness: 0.3, metalness: 0.85 }); rail.name = 'terraceRail'
+  rail.userData.weather = { salt: 0.4, grime: 0.2 }
+  const pane = new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.28 }); pane.name = 'glassFence'
+  const add = (mat, g, x, y, z) => { g.translate(x, y, z); const m = new THREE.Mesh(uvMetres(g, 'box'), mat); m.castShadow = mat !== pane; m.receiveShadow = true; group.add(m) }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0, D = z1 - z0
+  add(stone, new THREE.BoxGeometry(W, h, D), cx, baseY + h / 2, cz)
+  add(trim, new THREE.BoxGeometry(W + 0.2, 0.25, D + 0.2), cx, baseY + h + 0.12, cz)      // parapet cap
+  add(trim, new THREE.BoxGeometry(W + 0.04, 0.18, D + 0.04), cx, baseY + 3.2, cz)          // floor band
+  // windows: sea side (-Z) wide, road side (+X) narrow
+  for (const fy of [1.1, 4.3]) {
+    for (const wx of [-1.6, 1.4]) {
+      add(glass, new THREE.BoxGeometry(1.8, 1.3, 0.05), cx + wx, baseY + fy + 0.55, z0 - 0.01)
+      add(rail, new THREE.BoxGeometry(1.9, 0.06, 0.1), cx + wx, baseY + fy - 0.13, z0 - 0.04)
+    }
+    add(glass, new THREE.BoxGeometry(0.05, 1.2, 0.9), x1 + 0.01, baseY + fy + 0.6, cz + 1.6)
+    add(rail, new THREE.BoxGeometry(0.1, 0.06, 1.0), x1 + 0.04, baseY + fy - 0.03, cz + 1.6)
+  }
+  // glass balustrade on the roof terrace: panes between slim posts, along the sea and road sides
+  const top = baseY + h + 0.25, ph = 1.05
+  const edge = (ax, az, bx, bz) => {
+    const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.2))
+    for (let i = 0; i <= n; i++) add(rail, new THREE.BoxGeometry(0.05, ph, 0.05), ax + (bx - ax) * i / n, top + ph / 2, az + (bz - az) * i / n)
+    const along = Math.abs(bx - ax) > Math.abs(bz - az)
+    add(pane, new THREE.BoxGeometry(along ? L : 0.015, ph - 0.12, along ? 0.015 : L), (ax + bx) / 2, top + ph / 2 - 0.02, (az + bz) / 2)
+    add(rail, new THREE.BoxGeometry(along ? L + 0.05 : 0.07, 0.05, along ? 0.07 : L + 0.05), (ax + bx) / 2, top + ph, (az + bz) / 2)
+  }
+  edge(x0 + 0.1, z0 + 0.1, x1 - 0.1, z0 + 0.1)
+  edge(x1 - 0.1, z0 + 0.1, x1 - 0.1, z1 - 0.1)
+}
+
 export function buildHouses(group) {
   const rng = (() => { let s = 11; return () => ((s = (s * 16807) % 2147483647) / 2147483647) })()
   const parts = { wall: [], roof: [], frame: [], glass: [], curtain: [], dark: [], slab: [], unit: [] }
@@ -165,8 +228,9 @@ export function buildHouses(group) {
   }
 
   const leftBase = z => slopeHeight(z) + 2.6 + 1.6 * (z - 4) / (SLOPE.top + 26)
+  cornerBuilding(group, leftBase(5.6) + 0.1)
   // Left side, set well back above the retaining wall behind garden trees.
-  for (let z = 12; z < SLOPE.top + 20; z += 9.5 + rng() * 5) {
+  for (let z = 16; z < SLOPE.top + 20; z += 9.5 + rng() * 5) {
     const w = 7 + rng() * 3, d = 7.5 + rng() * 2.5, h = 5.4 + rng() * 2.8
     house(-ROAD_HALF - PAVE_W - 4.5 - w / 2 - rng() * 2.5, z, w, d, h, leftBase(z) + 0.1)
   }
