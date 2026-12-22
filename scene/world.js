@@ -33,8 +33,9 @@ export const SLOPE = { foot: 4, top: 90, grade: 0.14 }
 export const WALL_BATTER = 0.15
 export const leftWallTop = z => slopeHeight(z) + 2.6 + 1.6 * (z - 4) / 116
 
-// Low western sun over Sagami Bay, slightly left of Enoshima.
-export const SUN_DIR = new THREE.Vector3(0.24, 0.105, -0.95).normalize()
+// Low western sun over Sagami Bay, slightly left of Enoshima (where the reference video has it:
+// ~11 deg right of the slope road, ~6.5 deg up, clear of the poles in the opening shot).
+export const SUN_DIR = new THREE.Vector3(0.19, 0.113, -0.975).normalize()
 export const SUN_COLOR = new THREE.Color(1.0, 0.74, 0.5)
 export const SUN_INTENSITY = 7.5
 export const ENOSHIMA = new THREE.Vector3(1600, SEA_LEVEL, -3100)
@@ -73,9 +74,10 @@ export function walkable(x, z) {
 
 // Named viewpoints for screenshots and the start position. yaw 0 looks toward -Z (the sea).
 export const VIEWS = {
-  // The opening shot of the reference video: ~18 m up the hill, eye ~3 m above the crossing,
-  // horizon at 38% from the top (pitched down ~5.4 deg), 70 deg horizontal field of view.
-  slope:    { x: 0.1,  z: 18,  yaw: 0.0, pitch: -0.094, hfov: 70 },
+  // The opening shot of the reference video, fitted to its first frame (crosswalk, stop line,
+  // 止まれ, mirror and horizon): 16.5 m up the hill, a little left of the centre line, turned
+  // slightly right, pitched down ~4.3 deg, 78 deg horizontal field of view.
+  slope:    { x: -0.2, z: 16.5, yaw: 0.03, pitch: -0.075, hfov: 78 },
   crossing: { x: 2.2,  z: 4.2, yaw: 0.35, pitch: 0.02 },    // right next to the warning post
   sea:      { x: -1.5, z: -18.6, yaw: Math.PI - 0.15, pitch: 0.05 }, // seaside pavement looking back
   r134:     { x: 8,    z: -16, yaw: 0.9, pitch: 0.0 },       // toward Enoshima along the bay

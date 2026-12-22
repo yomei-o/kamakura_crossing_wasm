@@ -131,7 +131,7 @@ bool parseScene(const uint8_t* data,size_t size,Scene& s) {
 
 void setupLight(Light& l) {
   // scene/world.js: SUN_DIR, SUN_COLOR * SUN_INTENSITY; scene atmosphere as in atmosphere.js.
-  l.sunDir=normalize({.24f,.105f,-.95f});
+  l.sunDir=normalize({.19f,.113f,-.975f});
   l.sunRadiance=Vec3(1.f,.74f,.5f)*7.5f;
 }
 

@@ -22,12 +22,12 @@ int main(int argc,char** argv) {
   if(argc<4){fprintf(stderr,"shot <scene.bin> <docs> <out.png> [x z yaw pitch] [w h]\n");return 1;}
   std::string docs=argv[2];
   kc::Camera cam;
-  float x=.1f,z=18,yaw=0,pitch=-.094f;
+  float x=-.2f,z=16.5f,yaw=.03f,pitch=-.075f;  // scene/world.js VIEWS.slope
   if(argc>7){x=(float)atof(argv[4]);z=(float)atof(argv[5]);yaw=(float)atof(argv[6]);pitch=(float)atof(argv[7]);}
   int W=argc>9?atoi(argv[8]):960,H=argc>9?atoi(argv[9]):540;
   cam.pos={x,slopeHeight(z)+1.62f,z};cam.yaw=yaw;cam.pitch=pitch;
   float aspect=(float)W/H;
-  cam.fovY=std::fmin(75,std::fmax(36,2*std::atan(std::tan(35*3.14159265f/180)/aspect)*180/3.14159265f));
+  cam.fovY=std::fmin(75,std::fmax(36,2*std::atan(std::tan(39*3.14159265f/180)/aspect)*180/3.14159265f));
   auto t0=std::chrono::steady_clock::now();
   auto lap=[&](const char* what){
     double s=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count();
@@ -53,6 +53,8 @@ int main(int argc,char** argv) {
   if(getenv("KC_AOR"))f.aoRadius=(float)atof(getenv("KC_AOR"));
   kc::Post post;
   if(getenv("KC_NOPOST")){post.grain=0;post.distortion=0;}
+  if(getenv("KC_SHAFTS"))post.shafts=(float)atof(getenv("KC_SHAFTS"));
+  if(getenv("KC_BLOOM"))post.bloom=(float)atof(getenv("KC_BLOOM"));
   if(getenv("KC_SAT"))post.saturation=(float)atof(getenv("KC_SAT"));
   if(getenv("KC_SHARPEN"))post.sharpen=(float)atof(getenv("KC_SHARPEN"));
   int frames=getenv("KC_FRAMES")?atoi(getenv("KC_FRAMES")):24;
