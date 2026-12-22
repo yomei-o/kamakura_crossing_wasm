@@ -222,9 +222,17 @@ function roadWear(group) {
     c.clearRect(0, 0, W, H)
     // Patch repairs: newer, darker asphalt with a tar seam round the edge.
     for (const [px, pz, pw, pd] of [[1.2, 10.5, 1.9, 2.6], [-2.1, 17, 1.4, 1.7], [0.3, 24, 3.2, 1.2], [-0.6, 29.5, 1.6, 2.2]]) {
-      const [a, b] = P(px - pw / 2, pz - pd / 2)
-      c.fillStyle = 'rgba(24,23,22,0.42)'; c.fillRect(a, b, pw * sx, pd * sz)
-      c.strokeStyle = 'rgba(10,10,10,0.8)'; c.lineWidth = 3; c.strokeRect(a, b, pw * sx, pd * sz)
+      // an irregular outline (cut by hand, corners worn round), a faint seam, slightly
+      // darker and finer than the old surface
+      const pts = []
+      for (let k = 0; k < 16; k++) {
+        const t = k / 16 * Math.PI * 2, cx = Math.cos(t), cz = Math.sin(t)
+        const sq = 1 / Math.max(Math.abs(cx), Math.abs(cz)) * 0.8 + 0.2   // squarish
+        pts.push(P(px + cx * sq * pw / 2 * (0.9 + rnd() * 0.15), pz + cz * sq * pd / 2 * (0.9 + rnd() * 0.15)))
+      }
+      c.beginPath(); pts.forEach(([x, y], k) => k ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath()
+      c.fillStyle = 'rgba(22,21,20,0.26)'; c.fill()
+      c.strokeStyle = 'rgba(12,12,12,0.45)'; c.lineWidth = 2; c.stroke()
     }
     // Wheel paths: tyres polish and darken two bands per lane, with soft broken edges.
     for (const lane of [-1.75, 1.75]) for (const off of [-0.78, 0.78]) {
@@ -374,21 +382,22 @@ function roadMarkings(group) {
   }, 2048, 48)
   grate.color?.set?.(0xffffff)
   group.add(decal(0, 5.55, ROAD_HALF * 2 - 0.2, 0.28, grate, 0.008))
-  // Uphill lane straight/left arrow (x>0 side).
+  // Turn arrow in the right lane just above the zebra, running diagonally toward the right kerb
+  // as in the opening frame of the reference video. Canvas top = sea side (far), 213 px/m.
   const arrow = markingMaterial((c, w, h) => {
     c.fillStyle = white
-    c.translate(w / 2, 0)
+    const ax = w * 0.12, ay = h * 0.06, bx = w * 0.8, by = h * 0.86     // shaft from far-left to near-right
+    const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, nx = -uy, ny = ux
+    const sw = 17, hw = 60, hl = 150
+    const hx = bx - ux * hl, hy = by - uy * hl
     c.beginPath()
-    c.moveTo(0, 0); c.lineTo(-w * 0.3, h * 0.22); c.lineTo(-w * 0.08, h * 0.22); c.lineTo(-w * 0.08, h)
-    c.lineTo(w * 0.08, h); c.lineTo(w * 0.08, h * 0.22); c.lineTo(w * 0.3, h * 0.22); c.closePath(); c.fill()
-    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.moveTo(ax + nx * sw, ay + ny * sw); c.lineTo(hx + nx * sw, hy + ny * sw); c.lineTo(hx + nx * hw, hy + ny * hw)
+    c.lineTo(bx + ux * 10, by + uy * 10)
+    c.lineTo(hx - nx * hw, hy - ny * hw); c.lineTo(hx - nx * sw, hy - ny * sw); c.lineTo(ax - nx * sw, ay - ny * sw)
+    c.closePath(); c.fill()
     wornPaint(c, w, h, 19)
-  }, 256, 1024)
-  const ar = decal(ROAD_HALF / 2 + 0.1, 15.5, 1.1, 4.5, arrow)
-  // flip so the arrow points uphill (+Z)
-  const uv = ar.geometry.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
-  group.add(ar)
+  }, 512, 670)
+  group.add(decal(ROAD_HALF / 2 + 0.25, 10.3, 2.6, 3.4, arrow))
   // Edge lines along both kerbs of the slope road, and a dashed centre line further up.
   const edge = markingMaterial((c, w, h) => { c.fillStyle = white; c.fillRect(0, 0, w, h); wornPaint(c, w, h, 23) }, 16, 1024)
   // left: inside the gutter grating
