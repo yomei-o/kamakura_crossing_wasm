@@ -445,17 +445,35 @@ export function buildProps(world) {
     const len = a.distanceTo(b)
     W.add(m.cable, tube(sagPoints(a, b, (0.016 * len + 0.08) * k, Math.max(8, Math.round(len / 2.5))), r))
   }
-  const connect = (A, B, extra = 1) => {
+  // The fat black telecom cable of the photos (光・メタル多対ケーブル): a thick sheath lashed to a
+  // steel messenger by a spiral wire, hanging deep between the poles.
+  const heavyCable = (a, b, sag) => {
+    const len = a.distanceTo(b), n = Math.max(12, Math.round(len / 1.2))
+    const mPts = sagPoints(a, b, sag, n)
+    const cPts = mPts.map(p => p.clone().add(V(0, -0.07, 0)))
+    W.add(m.cable, tube(mPts, 0.006))
+    W.add(m.cable, tube(cPts, 0.042, 7))
+    // lashing wire: a helix around cable + messenger, ~0.45 m pitch
+    const curve = new THREE.CatmullRomCurve3(cPts), turns = Math.round(len / 0.45), hel = []
+    const along = b.clone().sub(a).setY(0).normalize(), side = V(-along.z, 0, along.x)
+    for (let i = 0; i <= turns * 8; i++) {
+      const t = i / (turns * 8), ph = i / 8 * PI * 2, p = curve.getPointAt(t)
+      hel.push(p.add(side.clone().multiplyScalar(Math.cos(ph) * 0.05)).add(V(0, 0.03 + Math.sin(ph) * 0.07, 0)))
+    }
+    W.add(m.cable, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hel), hel.length, 0.0035, 3, false))
+  }
+  const connect = (A, B, extra = 1, heavy = false) => {
     for (let i = 0; i < 3; i++) wireSpan(A.hv[i], B.hv[i], 0.011, extra)
     for (let i = 0; i < 2; i++) wireSpan(A.lv[i], B.lv[i], 0.013, extra * 1.15)
-    wireSpan(A.c1, B.c1, 0.03, extra * 1.35)
+    if (heavy) heavyCable(A.c1, B.c1, 0.05 * A.c1.distanceTo(B.c1) + 0.1)
+    else wireSpan(A.c1, B.c1, 0.03, extra * 1.35)
     wireSpan(A.c2, B.c2, 0.02, extra * 1.25)
   }
   {
     // land-side line along the foot of the hill (z = 4.6) and the line along Route 134 (z = -4.4)
     const land = [-130, -97, -63, -30, 4.4, 38, 72, 106, 140].map(x => ({ x, p: utilityPole(x, 4.6, { transformer: x === -30 || x === 72, coil: x === 4.4, plateAng: x === 4.4 ? -PI / 2 : 0 }) }))
     const sea = [-120, -82, -44, -4.6, 34, 72, 110].map(x => ({ x, p: utilityPole(x, -4.4, { transformer: x === 34, streetLight: x === -4.6 ? 1 : 0, plateAng: 0 }) }))
-    for (const line of [land, sea]) for (let i = 0; i + 1 < line.length; i++) connect(line[i].p, line[i + 1].p)
+    for (const line of [land, sea]) for (let i = 0; i + 1 < line.length; i++) connect(line[i].p, line[i + 1].p, 1, line === sea)
     // the span crossing over the railway from the right-hand land pole to the left sea pole
     const L = land.find(l => l.x === 4.4).p, Sp = sea.find(s => s.x === -4.6).p
     for (let i = 0; i < 3; i++) wireSpan(L.hv[i], Sp.hv[2 - i], 0.011, 0.8)
